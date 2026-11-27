@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createHandler1AI, renderHandler1Prompt } from '../lib/handler1/runtime.mjs';
 import { HANDLER1_PROMPT_IDS, HANDLER1_STATES } from '../lib/handler1/contract.mjs';
 import { historicalHandler1Fallback } from '../lib/handler1/historical-template.mjs';
@@ -62,18 +61,8 @@ function fixtureDocuments() {
     return [document.id, document];
   }));
 }
-function restorationCandidates() {
-  try {
-    const plan = JSON.parse(readFileSync(new URL('../.integration-staging/restore-handler1-before-20261010-20261125/restoration-plan.json', import.meta.url), 'utf8'));
-    assert.equal(plan.source.sha256, historical.sha256);
-    return Object.fromEntries(plan.entries.map(entry => [entry.id, entry.candidate]));
-  } catch (error) {
-    // The verified source snapshot remains self-contained in a fresh checkout.
-    if (error.code !== 'ENOENT') throw error;
-    return fixtureDocuments();
-  }
-}
-const documents = restorationCandidates();
+// Always exercise the frozen public AST fixture; local import plans are not test inputs.
+const documents = fixtureDocuments();
 
 function runtime(document, content) {
   const requests = [];

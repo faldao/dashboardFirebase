@@ -2,19 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 
-let createResguardoStore, MAX_RESGUARDO_BYTES, createStudioHttpHandler;
-try {
-  ({ createResguardoStore, MAX_RESGUARDO_BYTES } = await import('../lib/studio/resguardos.mjs'));
-  ({ createStudioHttpHandler } = await import('../api/studio-http.mjs'));
-} catch (error) {
-  if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-  const root = new URL('../../../../', import.meta.url);
-  const helper = (await fs.readFile(new URL('../lib/studio/resguardos.mjs', import.meta.url), 'utf8')).replace("from './http-api-secrets.mjs'", `from ${JSON.stringify(new URL('lib/studio/http-api-secrets.mjs', root).href)}`);
-  const helperUrl = 'data:text/javascript;base64,' + Buffer.from(helper).toString('base64');
-  ({ createResguardoStore, MAX_RESGUARDO_BYTES } = await import(helperUrl));
-  const endpoint = (await fs.readFile(new URL('../api/studio-http.mjs', import.meta.url), 'utf8')).replace(/from (["'])(\.\.[^"']+)\1/gu, (_all, _quote, relative) => `from ${JSON.stringify(relative === '../lib/studio/resguardos.mjs' ? helperUrl : new URL(relative, new URL('api/studio-http.mjs', root)).href)}`);
-  ({ createStudioHttpHandler } = await import('data:text/javascript;base64,' + Buffer.from(endpoint).toString('base64')));
-}
+import {createResguardoStore,MAX_RESGUARDO_BYTES} from '../lib/studio/resguardos.mjs';
+import {createStudioHttpHandler} from '../api/studio-http.mjs';
 
 const KEY = Buffer.alloc(32, 49);
 const OWNER = 'operator';

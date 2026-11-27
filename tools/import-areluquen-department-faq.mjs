@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { validateInput, MANUALS, PROJECT, PREFIX } from './import-areluquen-manual-knowledge.mjs';
 import { encodeValue, decodeValue } from './import-airbnb-property-knowledge.mjs';
-import { publicText } from '../../dashboard-hosts/lib/integrations/guest-assistance-public.js';
+import { publicText } from './contracts/guest-assistance-public.mjs';
 
 export const POLICY = 'areluquen-department-faq-v1';
 const FIELDS = ['nombre', 'faq', 'manual_document_id'];

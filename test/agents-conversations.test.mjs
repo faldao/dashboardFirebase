@@ -7,7 +7,7 @@ import { createAgentRuntimeStore } from '../lib/studio/agent-runtime-store.mjs';
 import { fixture, input, OWNER, KEY, PHONE } from './agents-fixture.mjs';
 import { fakeFirestore } from './helpers/whatsapp-inbox-firestore.mjs';
 
-const stage = new URL('../.integration-staging/agents-conversations-20261127/backend/', import.meta.url);
+const stage = new URL('./fixtures/backend-contracts/agents-conversations/', import.meta.url);
 const { createFirestoreInboxStore, conversationIdFor } = await import(new URL('lib/whatsapp-inbox/store.mjs', stage));
 const { createInboxEndpoint } = await import(new URL('lib/whatsapp-inbox/endpoint.mjs', stage));
 const serviceSource = (await fs.readFile(new URL('lib/whatsapp-inbox/service.mjs', stage), 'utf8'))
@@ -117,7 +117,7 @@ test('override interno sólo se entrega a createService después de autenticar t
   assert.deepEqual(seen, [{ phoneNumberId: PHONE }]);
 });
 
-test('API backend real aplica override autorizado sin alterar el default global', async () => {
+test('snapshot real del backend aplica override autorizado sin alterar el default global', async () => {
   const seen = [], fixture = { token: INTERNAL_TOKEN, createInboxEndpoint, createRuntimeInbox: ({ env }) => { seen.push(env.WHATSAPP_PHONE_NUMBER_ID); return { list: async () => ({ conversations: [], nextCursor: null }) }; } };
   const symbol = 'agent-inbox-entry-fixture'; globalThis[Symbol.for(symbol)] = fixture;
   let source = await fs.readFile(new URL('api/whatsappConversations.mjs', stage), 'utf8');

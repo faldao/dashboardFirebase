@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROJECT, POLICY, PREFIX, MANUALS, COLLECTIONS, ACTOR, validateInput, preparePlan, buildHouse, writesForHouse, applyPlan, verifyPlan, createManualTransport } from '../tools/import-areluquen-manual-knowledge.mjs';
-import { hash, scopeKey } from '../../dashboard-hosts/lib/integrations/guest-knowledge-model.js';
+import { hash, scopeKey } from '../tools/contracts/guest-knowledge-model.mjs';
 import { decodeValue, encodeValue } from '../tools/import-airbnb-property-knowledge.mjs';
 
 const WHEN = '2026-11-19T20:00:00.000Z';

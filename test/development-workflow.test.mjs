@@ -819,9 +819,50 @@ test('missing test/build commands are required unconfigured checks and cannot pr
     const check = result.checks.find(check => check.id === id);
     assert.equal(check.required, true); assert.equal(check.state, 'not_configured');
   }
+  assert.equal(result.checks.find(check => check.id === 'workspace').required, false);
   const before = app.calls.filter(call => call.provider === 'vercel').length;
   assert.equal((await app.api({ action: 'deploy_preview', taskId: created.id, operationId: randomUUID(), expectedRevision: TREE, sha: COMMIT })).statusCode, 409);
   assert.equal(app.calls.filter(call => call.provider === 'vercel').length, before);
+});
+
+test('optional workspace preserves explicit missing configuration and real failure outcomes while mandatory checks stay authoritative', async () => {
+  const notConfigured = JSON.stringify({ type: 'test_suites', suite: 'workspace', status: 'not_configured', exitCode: 2, suites: [{ suite: 'workspace', status: 'not_configured', exitCode: 2 }] });
+  for (const [exitCode, log, expected] of [[2, notConfigured, 'not_configured'], [1, 'A real workspace assertion failed', 'failed'], [2, 'npm error Missing script: test:workspace', 'failed']]) {
+    const { app, id } = await completedPreviewFixture();
+    app.state.files.set('package.json', Buffer.from(JSON.stringify({ scripts: { test: 'node tools/test-suites.mjs project', build: 'vite build', 'test:workspace': 'node tools/test-suites.mjs workspace' } })));
+    const operationId = randomUUID();
+    assert.equal((await app.api({ action: 'checks', taskId: id, operationId, expectedRevision: TREE })).statusCode, 202);
+    const { task, operation } = await app.until(id, (task, operation) => operation?.phase === 'check_wait' && task.checks[operation.checkIndex].id === 'workspace');
+    const workspaceCheck = task.checks[operation.checkIndex];
+    assert.equal(workspaceCheck.required, false);
+    assert.match(workspaceCheck.name, /opcional/u);
+    assert.equal(workspaceCheck.command, 'npm run test:workspace');
+    Object.assign(app.state.receipts.get(`${operationId}-check-${operation.checkIndex}`), { state: 'failed', exitCode, log });
+    const { task: completed } = await app.until(id, task => !task.operation);
+    const result = completed.checks.find(check => check.id === 'workspace');
+    assert.equal(result.state, expected);
+    assert.equal(result.exitCode, exitCode);
+    assert.equal(result.log, log);
+    assert.notEqual(result.state, 'passed');
+    assert.equal(completed.verifiedRevision, TREE, 'optional workspace does not replace mandatory project/build approval');
+    for (const required of ['tests', 'build']) { const check = completed.checks.find(check => check.id === required); assert.equal(check.required, true); assert.equal(check.state, 'passed'); }
+  }
+});
+
+test('a mandatory project check exiting2 cannot borrow the optional workspace not_configured exception', async () => {
+  const { app, id } = await completedPreviewFixture();
+  const operationId = randomUUID();
+  assert.equal((await app.api({ action: 'checks', taskId: id, operationId, expectedRevision: TREE })).statusCode, 202);
+  const { operation } = await app.until(id, (task, operation) => operation?.phase === 'check_wait' && task.checks[operation.checkIndex].id === 'tests');
+  Object.assign(app.state.receipts.get(`${operationId}-check-${operation.checkIndex}`), { state: 'failed', exitCode: 2, log: JSON.stringify({ type: 'test_suites', suite: 'workspace', status: 'not_configured', exitCode: 2 }) });
+  let task;
+  for (let tick = 0; tick < 20; tick++) { task = await app.restart().store.load(id, OWNER); if (!task.operation) break; await app.step(); }
+  assert.equal(task.operation, null);
+  assert.equal(task.state, 'error');
+  assert.equal(task.error.code, 'checks_failed');
+  assert.equal(task.verifiedRevision, null);
+  assert.equal(task.checks.find(check => check.id === 'tests').state, 'failed');
+  assert.equal(task.checks.find(check => check.id === 'build').state, 'passed');
 });
 
 test('a changed repository or project blocks API mutations and a queued worker before provider calls without resetting the old checkout', async () => {

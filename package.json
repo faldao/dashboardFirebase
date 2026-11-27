@@ -8,7 +8,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/*.test.mjs"
+    "test": "node tools/test-suites.mjs project",
+    "test:workspace": "node tools/test-suites.mjs workspace",
+    "test:all": "node tools/test-suites.mjs all",
+    "test:contracts": "node tools/check-test-contracts.mjs",
+    "test:contracts:drift": "node tools/check-test-contracts.mjs --drift"
   },
   "dependencies": {
     "@codemirror/lang-css": "6.3.1",

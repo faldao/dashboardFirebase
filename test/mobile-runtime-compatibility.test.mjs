@@ -1,7 +1,6 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
-let builder,adapt;
-try{builder=await import('../lib/studio/simple-conversation-flows.mjs');({adaptSimpleSnapshotRuntime:adapt}=await import('../lib/studio/mobile-runtime-compatibility.mjs'));}
-catch(error){if(error.code!=='ERR_MODULE_NOT_FOUND')throw error;const root=new URL('../../../../',import.meta.url);const load=async name=>{const original=new URL(`lib/studio/${name}`,root);const source=(await fs.readFile(new URL(`../lib/studio/${name}`,import.meta.url),'utf8')).replace(/from (["'])(\.[^"']+)\1/gu,(_match,_quote,relative)=>`from ${JSON.stringify(new URL(relative,original).href)}`);return import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));};builder=await load('simple-conversation-flows.mjs');({adaptSimpleSnapshotRuntime:adapt}=await load('mobile-runtime-compatibility.mjs'));}
+import test from 'node:test';import assert from 'node:assert/strict';
+import * as builder from '../lib/studio/simple-conversation-flows.mjs';
+import {adaptSimpleSnapshotRuntime as adapt} from '../lib/studio/mobile-runtime-compatibility.mjs';
 
 test('runtime v3 conserva su resumen y la allowlist original, y pide nuevo enlace al operador para asistencia',()=>{
  const snapshot={...builder.createSimpleConversationWorkspace({version:3}),id:'old-private'},before=structuredClone(snapshot),result=adapt(snapshot);

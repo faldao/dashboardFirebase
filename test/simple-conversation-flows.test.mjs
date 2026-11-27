@@ -1,26 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 
-let helpers, validateFlow, simulateFlow, prepareHttpRequest, publishFlowVersion;
-try {
-  helpers = await import('../lib/studio/simple-conversation-flows.mjs');
-  ({ validateFlow } = await import('../lib/studio/flow-model.mjs'));
-  ({ simulateFlow } = await import('../lib/studio/flow-preview.mjs'));
-  ({ prepareHttpRequest } = await import('../lib/studio/http-api.mjs'));
-  ({ publishFlowVersion } = await import('../lib/studio/flow-versions.mjs'));
-} catch (error) {
-  if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-  const root = new URL('../../../../', import.meta.url);
-  const original = new URL('lib/studio/simple-conversation-flows.mjs', root);
-  const source = (await fs.readFile(new URL('../lib/studio/simple-conversation-flows.mjs', import.meta.url), 'utf8'))
-    .replace(/from (["'])(\.[^"']+)\1/gu, (_match, _quote, relative) => `from ${JSON.stringify(new URL(relative, original).href)}`);
-  helpers = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-  ({ validateFlow } = await import(new URL('lib/studio/flow-model.mjs', root)));
-  ({ simulateFlow } = await import(new URL('lib/studio/flow-preview.mjs', root)));
-  ({ prepareHttpRequest } = await import(new URL('lib/studio/http-api.mjs', root)));
-  ({ publishFlowVersion } = await import(new URL('lib/studio/flow-versions.mjs', root)));
-}
+
+import * as helpers from '../lib/studio/simple-conversation-flows.mjs';
+import {validateFlow} from '../lib/studio/flow-model.mjs';
+import {simulateFlow} from '../lib/studio/flow-preview.mjs';
+import {prepareHttpRequest} from '../lib/studio/http-api.mjs';
+import {publishFlowVersion} from '../lib/studio/flow-versions.mjs';
 const { createSimpleConversationWorkspace, ensureSimpleConversationWorkspace, INITIAL_CONVERSATION_FLOW_ID, USER_DATA_FLOW_ID, RESERVATION_SEARCH_FLOW_ID,
   FUTURE_RESERVATION_FLOW_ID, FUTURE_RESERVATION_DESTINATIONS, IN_HOUSE_GUEST_FLOW_ID, CONSULTAS_FLOW_ID } = helpers;
 const SESSION = 'simple-conversation-studio-session';

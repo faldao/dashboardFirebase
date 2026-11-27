@@ -1,0 +1,77 @@
+{
+  "format": "backend-contract-snapshots-v1",
+  "purpose": "Frozen real backend source for isolated contract tests, not a claim of current backend deployment coverage",
+  "normalization": "CRLF to LF only; all source statements and imports unchanged",
+  "entries": [
+    {
+      "path": "test/fixtures/backend-contracts/agent-workspaces/api/agentExecute.mjs",
+      "repository": "backend",
+      "upstreamPath": "api/agentExecute.mjs",
+      "sourceArtifact": ".integration-staging/agent-workspaces-20261127/backend/api/agentExecute.mjs",
+      "sourceRawSha256": "8592d76367bbb6109878f85760ab5f7fa6c7801044ba0db4913dd660ad4389ef",
+      "upstreamLfSha256": "8592d76367bbb6109878f85760ab5f7fa6c7801044ba0db4913dd660ad4389ef",
+      "sha256": "8592d76367bbb6109878f85760ab5f7fa6c7801044ba0db4913dd660ad4389ef",
+      "bytes": 2986
+    },
+    {
+      "path": "test/fixtures/backend-contracts/agent-workspaces/lib/studio/agent-context-ticket.mjs",
+      "repository": "backend",
+      "upstreamPath": "lib/studio/agent-context-ticket.mjs",
+      "sourceArtifact": ".integration-staging/agent-workspaces-20261127/backend/lib/studio/agent-context-ticket.mjs",
+      "sourceRawSha256": "a7d3f9f15a41101e4844a3ce49345592de3779daf2dc061ac02126d65ec771cd",
+      "upstreamLfSha256": "a7d3f9f15a41101e4844a3ce49345592de3779daf2dc061ac02126d65ec771cd",
+      "sha256": "a7d3f9f15a41101e4844a3ce49345592de3779daf2dc061ac02126d65ec771cd",
+      "bytes": 2420
+    },
+    {
+      "path": "test/fixtures/backend-contracts/agent-workspaces/lib/studio/agent-prompt-context.mjs",
+      "repository": "backend",
+      "upstreamPath": "lib/studio/agent-prompt-context.mjs",
+      "sourceArtifact": ".integration-staging/agent-workspaces-20261127/backend/lib/studio/agent-prompt-context.mjs",
+      "sourceRawSha256": "ba37c6c0c81e82f1abf1745b2c0bb3d179cd9692bfee5fecb7fa4d03ebcb7dd4",
+      "upstreamLfSha256": "ba37c6c0c81e82f1abf1745b2c0bb3d179cd9692bfee5fecb7fa4d03ebcb7dd4",
+      "sha256": "ba37c6c0c81e82f1abf1745b2c0bb3d179cd9692bfee5fecb7fa4d03ebcb7dd4",
+      "bytes": 5934
+    },
+    {
+      "path": "test/fixtures/backend-contracts/agents-conversations/api/whatsappConversations.mjs",
+      "repository": "backend",
+      "upstreamPath": "api/whatsappConversations.mjs",
+      "sourceArtifact": ".integration-staging/agents-conversations-20261127/backend/api/whatsappConversations.mjs",
+      "sourceRawSha256": "3deeeb5f53348c80d43a5379be32b4189eb41f2eeda31be83e373ea5ff0671ad",
+      "upstreamLfSha256": "3deeeb5f53348c80d43a5379be32b4189eb41f2eeda31be83e373ea5ff0671ad",
+      "sha256": "3deeeb5f53348c80d43a5379be32b4189eb41f2eeda31be83e373ea5ff0671ad",
+      "bytes": 748
+    },
+    {
+      "path": "test/fixtures/backend-contracts/agents-conversations/lib/whatsapp-inbox/store.mjs",
+      "repository": "backend",
+      "upstreamPath": "lib/whatsapp-inbox/store.mjs",
+      "sourceArtifact": ".integration-staging/agents-conversations-20261127/backend/lib/whatsapp-inbox/store.mjs",
+      "sourceRawSha256": "f420ba3bd5ea137f53e1cbde3dc01660b57e4fe6385903681d16a06e3beddc08",
+      "upstreamLfSha256": "f420ba3bd5ea137f53e1cbde3dc01660b57e4fe6385903681d16a06e3beddc08",
+      "sha256": "f420ba3bd5ea137f53e1cbde3dc01660b57e4fe6385903681d16a06e3beddc08",
+      "bytes": 22185
+    },
+    {
+      "path": "test/fixtures/backend-contracts/agents-conversations/lib/whatsapp-inbox/service.mjs",
+      "repository": "backend",
+      "upstreamPath": "lib/whatsapp-inbox/service.mjs",
+      "sourceArtifact": ".integration-staging/agents-conversations-20261127/backend/lib/whatsapp-inbox/service.mjs",
+      "sourceRawSha256": "ef3dc7c63f832287964f17bfc21da74c264e7a3b2baa491925252a79fa95f785",
+      "upstreamLfSha256": "ef3dc7c63f832287964f17bfc21da74c264e7a3b2baa491925252a79fa95f785",
+      "sha256": "ef3dc7c63f832287964f17bfc21da74c264e7a3b2baa491925252a79fa95f785",
+      "bytes": 8616
+    },
+    {
+      "path": "test/fixtures/backend-contracts/agents-conversations/lib/whatsapp-inbox/endpoint.mjs",
+      "repository": "backend",
+      "upstreamPath": "lib/whatsapp-inbox/endpoint.mjs",
+      "sourceArtifact": ".integration-staging/agents-conversations-20261127/backend/lib/whatsapp-inbox/endpoint.mjs",
+      "sourceRawSha256": "b4fcac6f0a102507920223a3a0144a35b923a03deda5fe9091f18ba0a19c4904",
+      "upstreamLfSha256": "b4fcac6f0a102507920223a3a0144a35b923a03deda5fe9091f18ba0a19c4904",
+      "sha256": "b4fcac6f0a102507920223a3a0144a35b923a03deda5fe9091f18ba0a19c4904",
+      "bytes": 2791
+    }
+  ]
+}

@@ -3,8 +3,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { answer, hash, normalize, scopeKey, sensitiveSubject, topic } from '../../dashboard-hosts/lib/integrations/guest-knowledge-model.js';
-import { publicText } from '../../dashboard-hosts/lib/integrations/guest-assistance-public.js';
+import { answer, hash, normalize, scopeKey, sensitiveSubject, topic } from './contracts/guest-knowledge-model.mjs';
+import { publicText } from './contracts/guest-assistance-public.mjs';
 import { encodeValue, decodeValue } from './import-airbnb-property-knowledge.mjs';
 
 export const PROJECT = 'gestion-reservas-viproomer';

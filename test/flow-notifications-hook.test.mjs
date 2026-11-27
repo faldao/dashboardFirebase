@@ -2,9 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 
-let root = new URL('../', import.meta.url);
-try { await fs.access(new URL('lib/studio/flow-model.mjs', root)); }
-catch { root = new URL('../../../../', import.meta.url); }
+const root = new URL('../', import.meta.url);
 const original = new URL('src/studio/useFlowSimulation.js', root);
 const bridge = `notificationHookHarness_${globalThis.crypto.randomUUID()}`;
 const react = 'data:text/javascript;base64,' + Buffer.from(['useState', 'useRef', 'useMemo', 'useEffect'].map(name =>

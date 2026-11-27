@@ -1,0 +1,31 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "control_ia_hallazgos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tipo", "order": "ASCENDING" },
+        { "fieldPath": "creado_en", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "control_ia_hallazgos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "campana_id", "order": "ASCENDING" },
+        { "fieldPath": "tipo", "order": "ASCENDING" },
+        { "fieldPath": "creado_en", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "control_ia_hallazgos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "severidad", "order": "ASCENDING" },
+        { "fieldPath": "estado_revision", "order": "ASCENDING" },
+        { "fieldPath": "creado_en", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

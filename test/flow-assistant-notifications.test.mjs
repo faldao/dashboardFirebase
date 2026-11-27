@@ -1,7 +1,6 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
-let simulateFlow,createFlow,createStep;
-try{({simulateFlow}=await import('../lib/studio/flow-preview.mjs'));({createFlow,createStep}=await import('../lib/studio/flow-model.mjs'));}
-catch(error){if(error.code!=='ERR_MODULE_NOT_FOUND')throw error;const root=new URL('../../../../',import.meta.url),original=new URL('lib/studio/flow-preview.mjs',root);const source=(await fs.readFile(new URL('../lib/studio/flow-preview.mjs',import.meta.url),'utf8')).replace(/from (["'])(\.[^"']+)\1/gu,(_match,_quote,relative)=>`from ${JSON.stringify(new URL(relative,original).href)}`);({simulateFlow}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64')));({createFlow,createStep}=await import(new URL('lib/studio/flow-model.mjs',root)));}
+import test from 'node:test';import assert from 'node:assert/strict';
+import {simulateFlow} from '../lib/studio/flow-preview.mjs';
+import {createFlow,createStep} from '../lib/studio/flow-model.mjs';
 const SESSION='notification-session';
 function fixture(){
  const flow=createFlow(),wait=flow.steps[0],api=createStep('api');wait.message='La consulta quedó pendiente al anfitrión.';wait.waitForReply=true;wait.outputs=[{id:'guest-reply',name:'mensaje_huesped',value:'reply'}];wait.defaultNextStepId=api.id;

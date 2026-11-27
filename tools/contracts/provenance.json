@@ -1,0 +1,68 @@
+{
+  "format": "public-import-contracts-v1",
+  "normalization": "CRLF to LF only before hashing source; no semantic rewriting of copied definitions",
+  "entries": [
+    {
+      "path": "tools/contracts/catalog-amenities.mjs",
+      "repository": "hosts",
+      "upstreamPath": "lib/catalog-amenities.js",
+      "upstreamLfSha256": "ad21eaa59230672ab7695ccbe230a1322b67d1a19b538309704022a515a85e7b",
+      "sha256": "ad21eaa59230672ab7695ccbe230a1322b67d1a19b538309704022a515a85e7b",
+      "transformation": "none; LF canonical source, extension mjs"
+    },
+    {
+      "path": "tools/contracts/guest-assistance-public.mjs",
+      "repository": "hosts",
+      "upstreamPath": "lib/integrations/guest-assistance-public.js",
+      "upstreamLfSha256": "fe1b1a9290f6bbce816f3052d5ffc98609c942e2b35fd1cfb61281a0aa181992",
+      "sha256": "87fdbf01dd5b77f0345bbff44fe2917f54fb7ed474a7d979db22673b0184e347",
+      "transformation": "only relative dependency path changed to the owned catalog adapter"
+    },
+    {
+      "path": "tools/contracts/guest-knowledge-model.mjs",
+      "repository": "hosts",
+      "upstreamPath": "lib/integrations/guest-knowledge-model.js",
+      "upstreamLfSha256": "54eac16b5532dcbed15578a278c95d9eb488def7dcaa4fe54794bea14a0e1010",
+      "sha256": "f01d5c4107d4b80c01efb3b0a8b2f0b0753c6575124521602d6f4454754b0f92",
+      "transformation": "only the nine named definitions needed by import validation, unchanged; no service, manual-document or database dependency",
+      "definitions": [
+        {
+          "name": "KnowledgeError",
+          "sha256": "4bf657827ae8afc1b000c8f4e6023a18ee9123bee6314d72c432a506bbeb7932"
+        },
+        {
+          "name": "hash",
+          "sha256": "ef31186408bb4b8f9177f8734a0c78e526d09104af7c7fda861fa0ab749f9f1e"
+        },
+        {
+          "name": "normalize",
+          "sha256": "f772099a3d7f1e4f6032595ad379ea0dc518d8f9057db573b4f7de7b1ee4f629"
+        },
+        {
+          "name": "string",
+          "sha256": "2cda4a8a0c1be4863553e12f2b91c9128410bd43be11a699265b7eac2c446f5f"
+        },
+        {
+          "name": "topic",
+          "sha256": "6b977068374dc5565fdbd28f38c1b75ad9b26be310adefabb2a9bdf86692ed04"
+        },
+        {
+          "name": "sensitiveText",
+          "sha256": "baaddb5089a54f38bd72a8520097dca53a153b7080dbb338ce22a33d3fcb1ad7"
+        },
+        {
+          "name": "sensitiveSubject",
+          "sha256": "591f9966ae616892263f6bfe5ffb79a81f75b663dbdfa8092f30385e55a6b03b"
+        },
+        {
+          "name": "answer",
+          "sha256": "e82311c985b5072122607e3b5ad452b886307d4530aa62e9ea4347d4773db5ed"
+        },
+        {
+          "name": "scopeKey",
+          "sha256": "e658c1d6d002f1e5346b1e46454fdacc60afab69e454ba1e9deb622c987d84be"
+        }
+      ]
+    }
+  ]
+}

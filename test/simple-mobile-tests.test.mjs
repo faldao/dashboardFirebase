@@ -1,26 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
 
-let mobile, builder, prepareHttpRequest, createHandler0Demo;
-try {
-  mobile = await import('../lib/studio/mobile-tests.mjs');
-  builder = await import('../lib/studio/simple-conversation-flows.mjs');
-  ({ prepareHttpRequest } = await import('../lib/studio/http-api.mjs'));
-  ({ createHandler0Demo } = await import('../lib/studio/handler0-demo.mjs'));
-} catch (error) {
-  if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-  const root = new URL('../../../../', import.meta.url);
-  const load = async name => {
-    const original = new URL(`lib/studio/${name}`, root);
-    const source = (await fs.readFile(new URL(`../lib/studio/${name}`, import.meta.url), 'utf8'))
-      .replace(/from (["'])(\.[^"']+)\1/gu, (_match, _quote, relative) => `from ${JSON.stringify(new URL(relative, original).href)}`);
-    return import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-  };
-  mobile = await load('mobile-tests.mjs'); builder = await load('simple-conversation-flows.mjs');
-  ({ prepareHttpRequest } = await import(new URL('lib/studio/http-api.mjs', root)));
-  ({ createHandler0Demo } = await import(new URL('lib/studio/handler0-demo.mjs', root)));
-}
+
+import * as mobile from '../lib/studio/mobile-tests.mjs';
+import * as builder from '../lib/studio/simple-conversation-flows.mjs';
+import {prepareHttpRequest} from '../lib/studio/http-api.mjs';
+import {createHandler0Demo} from '../lib/studio/handler0-demo.mjs';
 const { prepareMobileTest, prepareMobileExecution, createMobileTestStore } = mobile;
 const ID = '02190433-baf6-4cc5-98b4-8b92750741a4';
 const SESSION = `studio_${ID}_455c03a1-b646-4765-becf-6bc6ecef6df1`;

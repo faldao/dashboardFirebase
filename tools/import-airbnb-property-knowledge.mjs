@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { publicProperty, publicDepartment, publicText, publicRegistrationUrl } from '../../dashboard-hosts/lib/integrations/guest-assistance-public.js';
+import { publicProperty, publicDepartment, publicText, publicRegistrationUrl } from './contracts/guest-assistance-public.mjs';
 
 export const PROJECT = 'gestion-reservas-viproomer';
 export const POLICY = 'airbnb-areluquen-fill-v1';

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { signAgentContext, verifyAgentContext, AGENT_CONTEXT_HEADER, AGENT_BACKEND_ORIGIN } from '../lib/studio/agent-context-ticket.mjs';
-import { verifyAgentContext as backendVerify } from '../.integration-staging/agent-workspaces-20261127/backend/lib/studio/agent-context-ticket.mjs';
-import { withAgentPromptContext, createAgentScopedFirestore } from '../.integration-staging/agent-workspaces-20261127/backend/lib/studio/agent-prompt-context.mjs';
-import { createAgentExecute } from '../.integration-staging/agent-workspaces-20261127/backend/api/agentExecute.mjs';
+import { verifyAgentContext as backendVerify } from './fixtures/backend-contracts/agent-workspaces/lib/studio/agent-context-ticket.mjs';
+import { withAgentPromptContext, createAgentScopedFirestore } from './fixtures/backend-contracts/agent-workspaces/lib/studio/agent-prompt-context.mjs';
+import { createAgentExecute } from './fixtures/backend-contracts/agent-workspaces/api/agentExecute.mjs';
 import { createAgentApiExecutor } from '../lib/studio/agent-api-execution.mjs';
 import { createAgentRuntimeHandler } from '../api/agent-runtime.mjs';
 import { createHttpApiConfig, prepareHttpRequest } from '../lib/studio/http-api.mjs';
