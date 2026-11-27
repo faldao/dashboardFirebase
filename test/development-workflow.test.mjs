@@ -38,8 +38,9 @@ function workflowFixture() {
   const queued = [], ignoredIdle = [], instances = new Set(), calls = [];
   const state = {
     session: null, connected: false, submissions: new Map(), turns: [{ id: 'turn_previous', status: 'completed', subagent_id: null }], items: [],
+    requiredActions: [], requiresAction: false, rootStatus: null, actionResponses: [],
     publishTurn: false, finishTurn: false, sessionStatus: 'idle', resource: null, commandCounter: 0, processRecords: new Map(), receipts: new Map(),
-    autoPassCommands: true, tree: BASE_TREE, checkedOut: false, branchHead: null, deployment: null, failSessionPoll: false,
+    autoPassCommands: true, autoItems: true, tree: BASE_TREE, checkedOut: false, branchHead: null, deployment: null, failSessionPoll: false, failItemsPoll: false, vmGeneration: 1,
     files: new Map([
       ['package.json', Buffer.from(JSON.stringify({ scripts: { dev: 'vite', lint: 'node lint.mjs', test: 'node --test', build: 'vite build' } }))],
       ['package-lock.json', Buffer.from('{"lockfileVersion":3}')],
@@ -47,7 +48,7 @@ function workflowFixture() {
     ]),
   };
   function currentSession() {
-    return { ...state.session, status: state.sessionStatus, required_actions: [] };
+    return { ...state.session, status: state.requiresAction ? 'requires_action' : state.sessionStatus, required_actions: state.requiredActions };
   }
   function page(data) { return { object: 'list', data, has_more: false, first_id: data[0]?.id ?? null, last_id: data.at(-1)?.id ?? null }; }
   function materializeTurn() {
@@ -60,13 +61,17 @@ function workflowFixture() {
       if (turn) {
         turn.status = 'completed'; state.sessionStatus = 'idle'; state.tree = TREE;
         state.files.set('src/view.jsx', Buffer.from(CHANGED_SOURCE));
-        state.items = [{ id: 'item_result', role: 'assistant', type: 'message', content: [{ type: 'output_text', text: 'Actualicé el saludo y conservé el resto.' }] }];
+        if (state.autoItems) state.items = [{ id: 'item_result', role: 'assistant', type: 'message', status: 'completed', content: [{ type: 'output_text', text: 'Actualicé el saludo y conservé el resto.' }] }];
       }
+    }
+    if (state.rootStatus) {
+      const turn = state.turns.find(turn => turn.id === 'turn_new');
+      if (turn) turn.status = state.rootStatus;
     }
   }
   const openaiFetch = async (rawUrl, options) => {
     const url = new URL(rawUrl), body = options.body ? JSON.parse(options.body) : null;
-    calls.push({ provider: 'openai', method: options.method, path: url.pathname, body, idempotencyKey: new Headers(options.headers).get('Idempotency-Key') });
+    calls.push({ provider: 'openai', method: options.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, idempotencyKey: new Headers(options.headers).get('Idempotency-Key') });
     assert.equal(new Headers(options.headers).get('OpenAI-Beta'), 'agents=v1');
     if (url.pathname === '/v1/agents/sessions' && options.method === 'POST') {
       assert.deepEqual(body.environment, { type: 'self_hosted', workspace_directory: WORKSPACE });
@@ -85,13 +90,19 @@ function workflowFixture() {
         else state.submissions.set(key, body);
         // Deliberately idle with no new turn yet: coordinator may not claim completion.
         state.sessionStatus = 'idle';
+      } else if (['agent.session.input.mcp_approval_request_result', 'agent.session.input.tool_result'].includes(event.type)) {
+        state.actionResponses.push({ event: structuredClone(event), idempotencyKey: new Headers(options.headers).get('Idempotency-Key') });
+        // Acceptance does not clear the next polled required_actions snapshot.
       } else assert.equal(event.type, 'agent.session.input.cancel');
       return new Response(null, { status: 202 });
     }
     if (url.pathname.endsWith('/turns')) { materializeTurn(); return Response.json(page(state.turns)); }
     if (url.pathname.endsWith('/items')) {
-      const after = url.searchParams.get('after');
-      return Response.json(page(after ? state.items.slice(state.items.findIndex(item => item.id === after) + 1) : state.items));
+      if (state.failItemsPoll) return Response.json({ error: { message: 'temporary fixture items disconnect' } }, { status: 503 });
+      const after = url.searchParams.get('after'), limit = Number(url.searchParams.get('limit')) || 100;
+      const ordered = url.searchParams.get('order') === 'desc' ? [...state.items].reverse() : [...state.items];
+      const remaining = after ? ordered.slice(ordered.findIndex(item => item.id === after) + 1) : ordered;
+      return Response.json({ ...page(remaining.slice(0, limit)), has_more: remaining.length > limit });
     }
     if (url.pathname.endsWith('/sessions/sess_workflow')) {
       if (state.failSessionPoll) return Response.json({ error: { message: 'temporary fixture transport error' } }, { status: 503 });
@@ -123,7 +134,7 @@ function workflowFixture() {
       assert.deepEqual(args, [`https://github.com/${config.repository}.git`, BASE, state.resource.branch, WORKSPACE]);
       state.checkedOut = true; return commandRecord({ stdout: '{}' });
     }
-    if (program.includes("fs.openSync(prefix+'.json','wx')")) {
+    if (program.includes("fs.openSync(prefix+'.lock','wx')")) {
       const [id, command, argsJSON] = args;
       if (!state.receipts.has(id)) state.receipts.set(id, { state: state.autoPassCommands ? 'passed' : 'running', exitCode: state.autoPassCommands ? 0 : null, log: `${command} ${JSON.parse(argsJSON).join(' ')}`, boot: 'boot_fixture', pid: 10, childPid: 11 });
       return commandRecord();
@@ -147,7 +158,7 @@ function workflowFixture() {
     async get({ name, resume }) {
       calls.push({ provider: 'sandbox', action: 'get', name, resume });
       if (!state.resource) throw { status: 404 };
-      if (resume) state.resource.status = 'running';
+      if (resume) { if (state.resource.status !== 'running') state.vmGeneration++; state.resource.status = 'running'; }
       return state.resource;
     },
     async create(options) {
@@ -157,7 +168,7 @@ function workflowFixture() {
       calls.push({ provider: 'sandbox', action: 'create', name: options.name });
       const relative = p => path.posix.relative(WORKSPACE, p);
       state.resource = { name: options.name, branch: `codex/desarrollo-${options.name.slice(7)}`, status: 'running', persistent: true, timeout: options.timeout, image: options.image,
-        currentSession: () => ({ sessionId: 'vm_workflow', runCommand: virtualCommand, getCommand: async id => state.processRecords.get(id), domain: port => `https://preview-${port}.fixture.vercel.run` }),
+        currentSession: () => ({ sessionId: `vm_workflow_${state.vmGeneration}`, runCommand: virtualCommand, getCommand: async id => state.processRecords.get(id), domain: port => `https://preview-${port}.fixture.vercel.run` }),
         fs: {
           async mkdir() {}, async realpath(p) { return p; },
           async stat(p) { const data = state.files.get(relative(p)); return { size: data?.length ?? 0, isFile: () => Boolean(data) }; },
@@ -204,7 +215,7 @@ function workflowFixture() {
     const sandbox = createVercelSandboxProvider({ token: config.sandboxToken, teamId: config.sandboxTeamId, projectId: config.sandboxProjectId, executorApiKey: config.executorApiKey, mainApiKey: config.apiKey, workspaceDirectory: WORKSPACE, repository: config.repository, executorPackage: `@openai/codex@${config.executorVersion}`, Sandbox });
     const workspace = createWorkspaceService(sandbox, config), commands = createCommandService(sandbox, workspace, config);
     const git = createGitService(config, { fetchImpl: gitFetch }), deploy = createDeployService(config, { git, fetchImpl: deployFetch });
-    const queue = { async send(payload) { queued.push(structuredClone(payload)); } };
+    const queue = { async send(payload, options) { calls.push({ provider: 'queue', payload: structuredClone(payload), options: structuredClone(options) }); queued.push(structuredClone(payload)); } };
     const coordinator = createDevelopmentCoordinator({ store, queue, agents, sandbox, workspace, commands, git, deploy, config });
     instances.add(client);
     return { store, agents, sandbox, coordinator, workspace, config, configuration: configuration(config), allowedOrigins: new Set(['https://studio.fixture.test']), uids: new Set([OWNER]), auth: { async verifyIdToken(token, revoked) { assert.equal(token, 'test-operator-token'); assert.equal(revoked, true); return { uid: OWNER, firebase: { sign_in_provider: 'password' } }; } } };
@@ -314,6 +325,343 @@ test('cancel in check_wait preserves the task mutex until the wrapper receipt is
   assert.equal((await app.restart().store.getOperation(created.id, operationId)).state, 'cancelled');
 });
 
+test('incomplete items survive reconnects and upsert the same final assistant ID without duplicate or lost messages', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true;
+  app.state.items = [{ id: 'item_mutable', role: 'assistant', type: 'message', status: 'in_progress', content: [] }];
+  await app.step();
+  let task = await app.restart().store.load(created.id, OWNER);
+  assert.equal(task.itemsCursor, 'item_mutable');
+  assert.equal(task.messages.some(message => message.id === 'item_mutable'), false);
+  assert.deepEqual(task.connection.itemRecovery.pending.map(item => item.id), ['item_mutable']);
+  app.state.items[0].content = [{ type: 'output_text', text: 'Estoy revisando el archivo…' }];
+  await app.step();
+  task = await app.restart().store.load(created.id, OWNER);
+  const partial = task.messages.find(message => message.id === 'item_mutable');
+  assert.equal(partial.text, 'Estoy revisando el archivo…');
+  await app.step();
+  assert.deepEqual((await app.restart().store.load(created.id, OWNER)).messages.find(message => message.id === 'item_mutable'), partial, 'an unchanged snapshot is a no-op for the displayed message');
+  app.state.failItemsPoll = true;
+  await app.step();
+  const disconnected = await app.restart().store.load(created.id, OWNER);
+  assert.ok(disconnected.operation);
+  assert.equal(disconnected.itemsCursor, 'item_mutable');
+  assert.deepEqual(disconnected.messages.find(message => message.id === 'item_mutable'), partial);
+  assert.equal((await app.api({ action: 'file_read', taskId: created.id, path: 'src/view.jsx' })).statusCode, 409);
+  await app.restart().store.update(created.id, OWNER, value => { value.seenItems = ['item_mutable']; });
+  app.state.failItemsPoll = false;
+  app.state.items[0] = { ...app.state.items[0], status: 'completed', content: [{ type: 'output_text', text: 'Terminé: el saludo quedó actualizado y verificado.' }] };
+  app.state.finishTurn = true;
+  const { task: completed } = await app.until(created.id, value => !value.operation);
+  const finalMessages = completed.messages.filter(message => message.id === 'item_mutable');
+  assert.equal(finalMessages.length, 1);
+  assert.equal(finalMessages[0].text, 'Terminé: el saludo quedó actualizado y verificado.');
+  assert.equal(finalMessages[0].status, 'completed');
+  assert.equal(finalMessages[0].createdAt, partial.createdAt);
+  assert.deepEqual(completed.connection.itemRecovery.pending, []);
+});
+
+test('a pending item older than the latest100 is reconciled by its durable predecessor while long history keeps its cursor', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true;
+  app.state.items = Array.from({ length: 650 }, (_, index) => index === 1
+    ? { id: 'item_0001', role: 'assistant', type: 'message', status: 'incomplete', content: [] }
+    : { id: `item_${String(index).padStart(4, '0')}`, type: 'command_execution', command: `node task-${index}.mjs`, output: `resultado ${index}`, status: 'completed' });
+  await app.step();
+  const firstPage = await app.restart().store.load(created.id, OWNER);
+  assert.equal(firstPage.itemsCursor, 'item_0499');
+  assert.ok(firstPage.operation);
+  await app.step();
+  const caughtUp = await app.restart().store.load(created.id, OWNER);
+  assert.equal(caughtUp.itemsCursor, 'item_0649');
+  assert.equal(caughtUp.connection.itemRecovery.pending[0].after, 'item_0000');
+  app.state.items[1] = { ...app.state.items[1], status: 'completed', content: [{ type: 'output_text', text: 'Respuesta final recuperada fuera de la ventana reciente.' }] };
+  app.state.finishTurn = true;
+  const { task: completed } = await app.until(created.id, value => !value.operation);
+  assert.equal(completed.itemsCursor, 'item_0649');
+  assert.equal(completed.messages.filter(message => message.id === 'item_0001').length, 1);
+  assert.equal(completed.messages.find(message => message.id === 'item_0001').text, 'Respuesta final recuperada fuera de la ventana reciente.');
+  assert.equal(new Set(completed.messages.map(message => message.id)).size, completed.messages.length);
+  assert.ok(app.calls.some(call => call.provider === 'openai' && call.path.endsWith('/items') && call.query.after === 'item_0000' && call.query.limit === '1' && call.query.order === 'asc'));
+});
+
+test('a bounded pending refresh pass cannot skip final updates when completed IDs disappear from its queue', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true;
+  app.state.items = Array.from({ length: 650 }, (_, index) => index < 35
+    ? { id: `pending_${index}`, role: 'assistant', type: 'message', status: 'incomplete', content: [{ type: 'output_text', text: `Borrador ${index}` }] }
+    : { id: `finished_${index}`, type: 'command_execution', command: 'node check.mjs', output: 'ok', status: 'completed' });
+  await app.step(); await app.step();
+  assert.equal((await app.restart().store.load(created.id, OWNER)).connection.itemRecovery.pending.length, 35);
+  for (let index = 0; index < 35; index++) app.state.items[index] = { ...app.state.items[index], status: 'completed', content: [{ type: 'output_text', text: `Respuesta final ${index}` }] };
+  app.state.finishTurn = true;
+  let completed;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const task = await app.restart().store.load(created.id, OWNER);
+    assert.notEqual(task.state, 'error');
+    if (!task.operation) { completed = task; break; }
+    const before = app.calls.filter(call => call.provider === 'openai' && call.path.endsWith('/items')).length;
+    await app.step();
+    const after = app.calls.filter(call => call.provider === 'openai' && call.path.endsWith('/items')).length;
+    assert.ok(after - before <= 7, 'history recovery is bounded per durable job');
+  }
+  assert.ok(completed);
+  for (let index = 0; index < 35; index++) {
+    const messages = completed.messages.filter(message => message.id === `pending_${index}`);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].text, `Respuesta final ${index}`);
+  }
+  assert.deepEqual(completed.connection.itemRecovery.pending, []);
+});
+
+test('a final truncated item remains honest incomplete output without holding a completed turn forever', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true; app.state.finishTurn = true;
+  app.state.items = [{ id: 'item_truncated', role: 'assistant', type: 'message', status: 'incomplete', content: [{ type: 'output_text', text: 'Salida parcial del proveedor.' }] }];
+  const { task: completed } = await app.until(created.id, task => !task.operation, 10);
+  assert.equal(completed.messages.find(message => message.id === 'item_truncated').status, 'incomplete');
+  assert.equal(completed.messages.find(message => message.id === 'item_truncated').text, 'Salida parcial del proveedor.');
+});
+
+test('a stale partial API snapshot cannot regress an already completed assistant message', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true;
+  const previous = { id: 'item_settled', role: 'assistant', status: 'completed', text: 'Respuesta completa conservada.', createdAt: '2026-11-27T12:00:00Z' };
+  await app.restart().store.update(created.id, OWNER, value => { value.messages.push(previous); });
+  app.state.items = [{ id: previous.id, role: 'assistant', type: 'message', status: 'in_progress', content: [{ type: 'output_text', text: 'Respuesta' }] }];
+  await app.step();
+  const task = await app.restart().store.load(created.id, OWNER);
+  assert.deepEqual(task.messages.find(message => message.id === previous.id), previous);
+  assert.equal(task.messages.filter(message => message.id === previous.id).length, 1);
+});
+
+function requiredAction(type, id = 'approval_original') {
+  return type === 'function_call'
+    ? { type, call_id: id, turn_id: 'turn_new', name: 'ask_user', arguments: { question: '¿Cuál es el dato de prueba?' } }
+    : { type, request_id: id, turn_id: 'turn_new', request: { type: 'mcp_tool_call', server_label: 'fixture_docs', name: 'read_docs', arguments: { path: 'README.md' }, message: '¿Autorizás leer la documentación de prueba?' } };
+}
+
+for (const type of ['mcp_approval_request', 'function_call']) for (const rootStatus of ['waiting', 'completed']) {
+  test(`requires_action ${type} with root ${rootStatus} retains the same operation through explicit SDK acknowledgement and stale snapshots`, async () => {
+    const app = workflowFixture(), created = await app.create();
+    await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+    const originalOperationId = (await app.restart().store.load(created.id, OWNER)).operation;
+    app.state.autoItems = false; app.state.publishTurn = true; app.state.requiresAction = true; app.state.rootStatus = rootStatus;
+    const action = requiredAction(type);
+    app.state.requiredActions = [action]; app.state.items = [];
+    await app.step();
+    const awaiting = await app.restart().store.load(created.id, OWNER);
+    assert.equal(awaiting.operation, originalOperationId);
+    assert.equal(awaiting.state, 'waiting');
+    assert.equal(awaiting.pendingInput.actions[0].id, action.request_id ?? action.call_id);
+    const publicAwaiting = await app.api({ action: 'load', taskId: created.id });
+    assert.equal(publicAwaiting.body.task.activeOperation.id, originalOperationId);
+    assert.equal((await app.api({ action: 'file_read', taskId: created.id, path: 'src/view.jsx' })).statusCode, 409);
+    assert.equal((await app.api({ action: 'instruct', taskId: created.id, operationId: randomUUID(), expectedRevision: awaiting.revision, instruction: 'Aprobar' })).statusCode, 409, 'approval text alone cannot pick an action');
+    assert.equal((await app.api({ action: 'instruct', taskId: created.id, operationId: randomUUID(), actionId: 'different-action', expectedRevision: awaiting.revision, instruction: 'Aprobar' })).statusCode, 409, 'a stale or unrelated action ID cannot be approved');
+    assert.equal(app.state.actionResponses.length, 0);
+    const responseId = randomUUID(), responseText = type === 'mcp_approval_request' ? 'Aprobar' : 'El dato de prueba es 42.';
+    const reply = { action: 'instruct', taskId: created.id, operationId: responseId, actionId: action.request_id ?? action.call_id, expectedRevision: awaiting.revision, instruction: responseText };
+    const accepted = await app.api(reply);
+    assert.equal(accepted.statusCode, 202);
+    assert.equal(accepted.body.operation.id, originalOperationId);
+    assert.equal((await app.api(reply)).statusCode, 202);
+    const queued = await app.restart().store.load(created.id, OWNER);
+    assert.equal(queued.pendingResponse.actionId, action.request_id ?? action.call_id);
+    assert.equal(queued.pendingResponse.id, responseId);
+    assert.equal(queued.operation, originalOperationId);
+    await app.step();
+    assert.equal(app.state.actionResponses.length, 1);
+    const sent = app.state.actionResponses[0];
+    assert.equal(sent.idempotencyKey, responseId);
+    assert.deepEqual(sent.event, type === 'mcp_approval_request'
+      ? { type: 'agent.session.input.mcp_approval_request_result', request_id: action.request_id, response: { type: 'mcp_tool_call', decision: 'approve' } }
+      : { type: 'agent.session.input.tool_result', call_id: action.call_id, turn_id: action.turn_id, success: true, output: responseText });
+    const operation = await app.restart().store.getOperation(created.id, originalOperationId);
+    assert.ok(operation.resolvedActionIds.includes(action.request_id ?? action.call_id));
+    for (let tick = 0; tick < 3; tick++) {
+      await app.step();
+      const stale = await app.restart().store.load(created.id, OWNER);
+      assert.equal(stale.operation, originalOperationId);
+      assert.equal(stale.pendingInput, null);
+      assert.equal(stale.messages.filter(message => message.id === responseId).length, 1);
+      assert.equal(app.state.actionResponses.length, 1);
+    }
+    const duplicate = await app.api(reply);
+    assert.ok([200, 202, 409].includes(duplicate.statusCode));
+    assert.equal(app.state.actionResponses.length, 1);
+    app.state.requiresAction = false; app.state.requiredActions = []; app.state.rootStatus = 'in_progress';
+    await app.step();
+    assert.equal((await app.restart().store.load(created.id, OWNER)).operation, originalOperationId);
+    app.state.rootStatus = 'completed'; app.state.finishTurn = true;
+    const { task: completed } = await app.until(created.id, value => !value.operation);
+    assert.equal(completed.state, 'completed');
+    assert.equal(app.state.submissions.size, 1, 'the response continues the active operation instead of starting another instruction turn');
+    assert.equal(app.state.actionResponses.length, 1);
+  });
+}
+
+test('a queued answer stays bound to its action ID when the provider reorders actions or introduces another approval', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true; app.state.requiresAction = true; app.state.rootStatus = 'waiting';
+  const original = requiredAction('mcp_approval_request', 'approval_A'), other = requiredAction('mcp_approval_request', 'approval_B');
+  app.state.requiredActions = [original];
+  await app.step();
+  const awaiting = await app.restart().store.load(created.id, OWNER), responseId = randomUUID();
+  const reply = { action: 'instruct', taskId: created.id, operationId: responseId, actionId: 'approval_A', expectedRevision: awaiting.revision, instruction: 'Aprobar' };
+  assert.equal((await app.api(reply)).statusCode, 202);
+  app.state.requiredActions = [other, original];
+  await app.step();
+  assert.equal(app.state.actionResponses.length, 1);
+  assert.equal(app.state.actionResponses[0].event.request_id, 'approval_A');
+  await app.step();
+  const next = await app.restart().store.load(created.id, OWNER);
+  assert.deepEqual(next.pendingInput.actions.map(action => action.id), ['approval_B']);
+  assert.equal((await app.api(reply)).statusCode, 202, 'the old UUID is a no-op even while a different approval is visible');
+  await app.step();
+  assert.equal(app.state.actionResponses.length, 1);
+  assert.equal((await app.restart().store.load(created.id, OWNER)).pendingInput.actions[0].id, 'approval_B');
+});
+
+test('an answer is never rerouted to a replacement action after its original action disappears', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true; app.state.requiresAction = true; app.state.rootStatus = 'waiting';
+  app.state.requiredActions = [requiredAction('mcp_approval_request', 'approval_A')];
+  await app.step();
+  const awaiting = await app.restart().store.load(created.id, OWNER);
+  assert.equal((await app.api({ action: 'instruct', taskId: created.id, operationId: randomUUID(), actionId: 'approval_A', expectedRevision: awaiting.revision, instruction: 'Aprobar' })).statusCode, 202);
+  app.state.requiredActions = [requiredAction('mcp_approval_request', 'approval_B')];
+  await app.step();
+  const changed = await app.restart().store.load(created.id, OWNER);
+  assert.equal(changed.pendingResponse, null);
+  assert.equal(changed.error.code, 'provider_action_changed');
+  assert.equal(changed.operation, awaiting.operation);
+  assert.equal(changed.pendingInput.actions[0].id, 'approval_B');
+  assert.equal(app.state.actionResponses.length, 0);
+});
+
+for (const action of [
+  { type: 'environment_connection', environment_id: 'env_workflow' },
+  { type: 'computer_use_approval_request', request_id: 'computer_approval', turn_id: 'turn_new', request: { type: 'browser_origin_access', origin: 'https://example.com', reason: 'Test only' } },
+]) test(`${action.type} does not accept generic approval text or release the existing operation`, async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true; app.state.requiresAction = true; app.state.rootStatus = 'completed'; app.state.requiredActions = [action];
+  await app.step();
+  const awaiting = await app.restart().store.load(created.id, OWNER);
+  const rejected = await app.api({ action: 'instruct', taskId: created.id, operationId: randomUUID(), actionId: action.request_id ?? action.environment_id, expectedRevision: awaiting.revision, instruction: 'Aprobar' });
+  assert.equal(rejected.statusCode, 409);
+  assert.equal((await app.restart().store.load(created.id, OWNER)).operation, awaiting.operation);
+  assert.equal(app.state.actionResponses.length, 0);
+});
+
+test('API reload wakes the same stale durable job after delivery loss and skips fresh, leased or terminal operations', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  const initial = await app.restart().store.load(created.id, OWNER), operationId = initial.operation;
+  const operation = await app.restart().store.getOperation(created.id, operationId);
+  assert.ok(Number.isFinite(Date.parse(operation.updatedAt)));
+  app.queued.length = 0; // queue retention/delivery disappeared, Firestore survived
+  const fresh = await app.api({ action: 'load', taskId: created.id });
+  assert.equal(fresh.statusCode, 200); assert.equal(app.queued.length, 0);
+  const aged = createDevelopmentStore(app.databaseFixture.database, KEY, { now: () => Date.now() - 60_000 });
+  await aged.checkpoint(created.id, operationId, (_task, op) => { op.createdAt = new Date(Date.now() - 120_000).toISOString(); op.lease = { token: 'active-worker', until: Date.now() + 60_000 }; }, { release: false });
+  await app.api({ action: 'load', taskId: created.id });
+  assert.equal(app.queued.length, 0, 'an active worker lease blocks wake even with an old heartbeat');
+  await aged.checkpoint(created.id, operationId, (_task, op) => { op.lease = { token: 'expired-worker', until: Date.now() - 1000 }; }, { release: false });
+  const before = await app.restart().store.getOperation(created.id, operationId);
+  const reloaded = await app.api({ action: 'load', taskId: created.id });
+  assert.equal(reloaded.body.task.id, created.id);
+  assert.equal(reloaded.body.task.activeOperation.id, operationId);
+  assert.equal(app.queued.length, 1, 'one reload makes one direct wake, without recursive API loads');
+  const recovered = app.queued[0];
+  assert.deepEqual(recovered, { taskId: created.id, operationId, tick: before.tick });
+  assert.match(app.calls.filter(call => call.provider === 'queue').at(-1).options.key, /^recover:/u);
+  assert.equal((await app.restart().store.getOperation(created.id, operationId)).phase, before.phase);
+  app.state.publishTurn = true; app.state.finishTurn = true;
+  await app.until(created.id, task => !task.operation);
+  assert.equal(app.calls.filter(call => call.provider === 'sandbox' && call.action === 'create').length, 1);
+  assert.equal(app.calls.filter(call => call.provider === 'vm' && call.args?.some(arg => typeof arg === 'string' && arg.includes('studio.baseSha'))).length, 1);
+  const commits = app.databaseFixture.commits.length, providers = app.calls.length;
+  await app.restart().coordinator.run(recovered); // old delivery arrives after completion
+  assert.equal(app.databaseFixture.commits.length, commits);
+  assert.equal(app.calls.length, providers);
+  app.queued.length = 0;
+  const completed = await app.api({ action: 'load', taskId: created.id });
+  assert.equal(completed.body.task.activeOperation, null);
+  assert.equal(app.queued.length, 0);
+  assert.equal((await app.restart().store.getOperation(created.id, operationId)).state, 'completed');
+});
+
+test('forced cancel wake unlocks a stopped sandbox without resuming it, then a new instruction resumes the same filesystem', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.autoItems = false; app.state.publishTurn = true;
+  await app.step();
+  const originalOperation = (await app.restart().store.load(created.id, OWNER)).operation;
+  const preserved = Buffer.from('export const pendingWork = "Debe conservarse";\n');
+  app.state.files.set('src/view.jsx', preserved); app.state.tree = TREE;
+  app.state.rootStatus = 'completed'; app.state.sessionStatus = 'idle'; app.state.resource.status = 'stopped'; app.state.connected = false;
+  await app.restart().store.update(created.id, OWNER, task => { task.revision = TREE; task.verifiedRevision = TREE; task.preview = { status: 'ready', revision: TREE }; });
+  app.queued.length = 0;
+  const callsBeforeCancel = app.calls.length;
+  const cancelledRequest = await app.api({ action: 'cancel', taskId: created.id });
+  assert.equal(cancelledRequest.statusCode, 200);
+  assert.equal(app.queued.length, 1, 'cancel forces a wake even with a fresh heartbeat');
+  assert.equal(app.queued[0].operationId, originalOperation);
+  const { task: cancelled } = await app.until(created.id, task => !task.operation);
+  assert.equal(cancelled.state, 'cancelled');
+  assert.equal(cancelled.sandbox.status, 'stopped');
+  assert.equal(cancelled.revision, null); assert.equal(cancelled.verifiedRevision, null);
+  assert.deepEqual(app.state.files.get('src/view.jsx'), preserved);
+  const cancelCalls = app.calls.slice(callsBeforeCancel);
+  assert.equal(cancelCalls.some(call => call.provider === 'sandbox' && call.resume === true), false);
+  assert.equal(cancelCalls.some(call => call.provider === 'vm'), false, 'no inventory or filesystem command wakes a stopped VM during cancellation');
+  const nextId = randomUUID();
+  assert.equal((await app.api({ action: 'instruct', taskId: created.id, operationId: nextId, expectedRevision: null, instruction: 'Continuá con los archivos que quedaron guardados.' })).statusCode, 202);
+  const { task: resumed } = await app.until(created.id, (_task, op) => op?.id === nextId && op.phase === 'turn');
+  assert.equal(resumed.sandbox.name, cancelled.sandbox.name);
+  assert.equal(resumed.sandbox.status, 'running');
+  assert.equal(app.state.vmGeneration, 2);
+  assert.deepEqual(app.state.files.get('src/view.jsx'), preserved);
+  assert.equal(app.calls.filter(call => call.provider === 'sandbox' && call.action === 'create').length, 1);
+  assert.equal(app.calls.filter(call => call.provider === 'vm' && call.args?.some(arg => typeof arg === 'string' && arg.includes('studio.baseSha'))).length, 1, 'resume does not reset the checkout');
+  assert.equal(app.calls.filter(call => call.provider === 'openai' && call.method === 'POST' && call.path === '/v1/agents/sessions').length, 1);
+});
+
+test('missing test/build commands are required unconfigured checks and cannot preserve an old deployment approval', async () => {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.publishTurn = true; app.state.finishTurn = true;
+  await app.until(created.id, task => !task.operation);
+  app.state.files.set('package.json', Buffer.from(JSON.stringify({ scripts: { lint: 'node lint.mjs' } })));
+  await app.restart().store.update(created.id, OWNER, task => {
+    task.currentSha = COMMIT; task.savedRevision = TREE; task.verifiedRevision = TREE;
+    task.versions = [{ sha: COMMIT, revision: TREE }];
+    task.checks = [{ id: 'tests', required: true, state: 'passed', revision: TREE }, { id: 'build', required: true, state: 'passed', revision: TREE }];
+  });
+  assert.equal((await app.api({ action: 'checks', taskId: created.id, operationId: randomUUID(), expectedRevision: TREE })).statusCode, 202);
+  let result;
+  for (let tick = 0; tick < 20; tick++) { result = await app.restart().store.load(created.id, OWNER); if (!result.operation) break; await app.step(); }
+  assert.equal(result.operation, null);
+  assert.equal(result.state, 'error'); assert.equal(result.error.code, 'checks_failed');
+  assert.equal(result.verifiedRevision, null);
+  for (const id of ['tests', 'build']) {
+    const check = result.checks.find(check => check.id === id);
+    assert.equal(check.required, true); assert.equal(check.state, 'not_configured');
+  }
+  const before = app.calls.filter(call => call.provider === 'vercel').length;
+  assert.equal((await app.api({ action: 'deploy_preview', taskId: created.id, operationId: randomUUID(), expectedRevision: TREE, sha: COMMIT })).statusCode, 409);
+  assert.equal(app.calls.filter(call => call.provider === 'vercel').length, before);
+});
+
 test('production service loading without configuration reports missing config and never creates a synthetic provider', async () => {
   const names = ['DEVELOPMENT_ISOLATED_PREVIEW', 'FIREBASE_SERVICE_ACCOUNT_JSON', 'STUDIO_HTTP_OPERATOR_UIDS', 'STUDIO_HTTP_CREDENTIAL_KEY_B64', 'STUDIO_HTTP_ALLOWED_ORIGINS'];
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
@@ -329,3 +677,4 @@ test('production service loading without configuration reports missing config an
     for (const name of names) { if (previous[name] == null) delete process.env[name]; else process.env[name] = previous[name]; }
   }
 });
+

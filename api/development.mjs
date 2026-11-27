@@ -19,7 +19,7 @@ export function createDevelopmentHandler({services=loadDevelopmentServices}={}) 
         return res.status(201).json({task:publicTask(task)});
       }
       const task=await s.store.load(input.taskId,owner);
-      if(input.action==='load')return res.status(200).json({task:publicTask(task)});
+      if(input.action==='load') {let recoveryWarning=null;try{await s.coordinator.wake(task);}catch{recoveryWarning='La tarea se recuperó, pero la cola de ejecución no está disponible. Revisá la configuración antes de continuar.';}return res.status(200).json({task:{...publicTask(task),...(recoveryWarning?{recoveryWarning}:{})}});}
       if(input.action==='events')return res.status(200).json({events:await s.store.events(task.id,owner,input.after),task:publicTask(task)});
       if(input.action==='cancel')return res.status(200).json({task:publicTask(await s.coordinator.cancel(owner,task.id))});
       if(input.action==='versions')return res.status(200).json({versions:task.versions,task:publicTask(task)});
@@ -37,7 +37,7 @@ export function createDevelopmentHandler({services=loadDevelopmentServices}={}) 
         identifier(input.operationId);requireConfiguration(s.config,input.action);
         if(input.action==='instruct'&&task.operation&&task.pendingInput) {
           instruction(input.instruction);
-          const next=await s.store.update(task.id,owner,t=>{if(t.operation!==task.operation||t.revision!==input.expectedRevision)fail(409,'La solicitud de respuesta cambió. Recargá la tarea.');if(t.messages.some(m=>m.id===input.operationId)||t.pendingResponse?.id===input.operationId)return;if(t.pendingResponse)fail(409,'Ya hay una respuesta pendiente.');t.pendingResponse={id:input.operationId,text:input.instruction};t.state='running';},'agent.response_queued');
+          const next=await s.store.update(task.id,owner,t=>{if(t.operation!==task.operation||t.revision!==input.expectedRevision)fail(409,'La solicitud de respuesta cambió. Recargá la tarea.');if(t.messages.some(m=>m.id===input.operationId)||t.pendingResponse?.id===input.operationId)return;if(t.pendingResponse)fail(409,'Ya hay una respuesta pendiente.');const action=t.pendingInput?.actions?.find(a=>a.id===input.actionId&&['function_call','mcp_approval_request'].includes(a.type));if(!action?.id)fail(409,'La acción cambió o requiere reconectar el entorno. Revisá la solicitud actual antes de responder.');t.pendingResponse={id:input.operationId,text:input.instruction,actionId:action.id};t.state='running';},'agent.response_queued');
           return res.status(202).json({task:publicTask(next),operation:{id:task.operation,state:'queued'}});
         }
         if(['deploy_preview','publish'].includes(input.action)){assertDeployable(task,input.sha);if(input.action==='publish'&&input.confirm!==true)fail(400,'Confirmá explícitamente el commit que querés publicar.');}
