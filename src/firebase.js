@@ -15,8 +15,8 @@ const firebaseConfig = {
   measurementId: "G-RB2P991267",
 };
 
-export const isolatedPreview = import.meta.env.VITE_STUDIO_PREVIEW === 'isolated';
-export const firebaseEnvironment = firebaseClientEnvironment({VITE_STUDIO_PREVIEW:import.meta.env.VITE_STUDIO_PREVIEW,VITE_STUDIO_FIREBASE_CONFIG:import.meta.env.VITE_STUDIO_FIREBASE_CONFIG}, firebaseConfig);
+export const isolatedPreview = ['isolated','sandbox'].includes(import.meta.env.VITE_STUDIO_PREVIEW);
+export const firebaseEnvironment = firebaseClientEnvironment({VITE_STUDIO_PREVIEW:import.meta.env.VITE_STUDIO_PREVIEW,VITE_STUDIO_FIREBASE_CONFIG:import.meta.env.VITE_STUDIO_FIREBASE_CONFIG,VITE_STUDIO_USE_EXISTING_AUTH:import.meta.env.VITE_STUDIO_USE_EXISTING_AUTH}, firebaseConfig);
 export const firebaseEnvironmentIssue = firebaseEnvironment.issue;
 const app = initializeApp(firebaseEnvironment.emulators ? {...firebaseEnvironment.config,authDomain:location.hostname} : firebaseEnvironment.config);
 export const db = firebaseEnvironment.emulators ? initializeFirestore(app,{host:location.host,ssl:location.protocol==='https:',experimentalForceLongPolling:true}) : getFirestore(app);

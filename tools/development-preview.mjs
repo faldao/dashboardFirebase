@@ -36,7 +36,7 @@ const credentials={email:'desarrollo@agent-studio.test',password:'StudioPreview1
 let account=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(credentials)}).then(r=>r.json());
 if(!account.localId)account=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(credentials)}).then(r=>r.json());
 if(!account.localId)throw Error('No se pudo preparar el operador de prueba.');
-Object.assign(process.env,{DEVELOPMENT_ISOLATED_PREVIEW:'1',VITE_STUDIO_PREVIEW:'isolated',GCLOUD_PROJECT:project,FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080',FIREBASE_STORAGE_EMULATOR_HOST:'127.0.0.1:9199',STUDIO_MEDIA_STORAGE_BUCKET:'demo-agent-studio.appspot.com',STUDIO_HTTP_OPERATOR_UIDS:account.localId,STUDIO_HTTP_CREDENTIAL_KEY_B64:previewEncryptionKey,STUDIO_HTTP_ALLOWED_ORIGINS:'https://preview.invalid',STUDIO_HTTP_INTERNAL_ORIGIN:'https://preview.invalid'});
+Object.assign(process.env,{DEVELOPMENT_ISOLATED_PREVIEW:'1',VITE_STUDIO_PREVIEW:'sandbox',VITE_STUDIO_USE_EXISTING_AUTH:'0',VITE_STUDIO_FIREBASE_CONFIG:'',GCLOUD_PROJECT:project,FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080',FIREBASE_STORAGE_EMULATOR_HOST:'127.0.0.1:9199',STUDIO_MEDIA_STORAGE_BUCKET:'demo-agent-studio.appspot.com',STUDIO_HTTP_OPERATOR_UIDS:account.localId,STUDIO_HTTP_CREDENTIAL_KEY_B64:previewEncryptionKey,STUDIO_HTTP_ALLOWED_ORIGINS:'https://preview.invalid',STUDIO_HTTP_INTERNAL_ORIGIN:'https://preview.invalid'});
 const {getIsolatedPreviewAdminApp}=await import('../lib/studio/isolated-preview.mjs');
 const [adminApps,adminAuth,adminFirestore]=await Promise.all([import('firebase-admin/app'),import('firebase-admin/auth'),import('firebase-admin/firestore')]);
 const adminApp=getIsolatedPreviewAdminApp(adminApps);
@@ -46,7 +46,7 @@ await healthRecord.set({project,ready:true});if((await healthRecord.get()).data(
 const {createServer}=await import('vite');
 const previewHost=process.env.STUDIO_PREVIEW_HOST;
 if(!previewHost || !/^[a-z0-9-]+\.vercel\.run$/i.test(previewHost))throw Error('Falta el dominio autorizado de la vista previa.');
-const vite=await createServer({server:{middlewareMode:true,allowedHosts:[previewHost]},appType:'spa',envFile:false,define:{'import.meta.env.VITE_STUDIO_PREVIEW':JSON.stringify('isolated')}});
+const vite=await createServer({server:{middlewareMode:true,allowedHosts:[previewHost]},appType:'spa',envFile:false,define:{'import.meta.env.VITE_STUDIO_PREVIEW':JSON.stringify('sandbox'),'import.meta.env.VITE_STUDIO_USE_EXISTING_AUTH':JSON.stringify('0'),'import.meta.env.VITE_STUDIO_FIREBASE_CONFIG':JSON.stringify('')}});
 const safeAPIs=new Set(['agents','agent-runtime','development','development-events','studio-http','conversations','media']);
 function proxy(req,res,port,prefix='') {const upstream=http.request({host:'127.0.0.1',port,path:req.url.slice(prefix.length)||'/',method:req.method,headers:{...req.headers,host:`127.0.0.1:${port}`}},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});upstream.on('error',()=>{res.writeHead(502);res.end('El emulador de prueba no está disponible.');});req.pipe(upstream);}
 const equal=(a,b)=>typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));

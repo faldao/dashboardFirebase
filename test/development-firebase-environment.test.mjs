@@ -33,6 +33,22 @@ test('isolated preview without JSON always stays on the demo project and emulato
   assert.notEqual(result.config.projectId, production.projectId);
 });
 
+test('the hosted panel reuses its exact existing Firebase configuration only with the explicit build opt-in', () => {
+  const enabled = firebaseClientEnvironment({ ...preview(), VITE_STUDIO_USE_EXISTING_AUTH: '1' }, production);
+  assert.equal(enabled.config, production); assert.equal(enabled.mode, 'existing'); assert.equal(enabled.emulators, false); assert.equal(enabled.issue, null);
+  for (const flag of [undefined, '', '0', 'true', true, 1, '1 ', '01']) {
+    const disabled = firebaseClientEnvironment({ ...preview(), VITE_STUDIO_USE_EXISTING_AUTH: flag }, production);
+    assert.equal(disabled.mode, 'emulator'); assert.deepEqual(disabled.config, demoConfig);
+  }
+});
+
+test('the sandbox marker overrides hosted-panel opt-in and any inherited Firebase JSON', () => {
+  for (const config of [development, production, { private_key: 'must-not-reach-client' }]) {
+    const result = firebaseClientEnvironment({ VITE_STUDIO_PREVIEW: 'sandbox', VITE_STUDIO_USE_EXISTING_AUTH: '1', VITE_STUDIO_FIREBASE_CONFIG: JSON.stringify(config) }, production);
+    assert.equal(result.mode, 'emulator'); assert.equal(result.emulators, true); assert.deepEqual(result.config, demoConfig); assert.equal(result.issue, null);
+  }
+});
+
 test('an explicit coherent public development config enables real dev Auth, Firestore and Storage', () => {
   const result = firebaseClientEnvironment(preview(development), production);
   assert.deepEqual(result.config, development);
@@ -81,15 +97,22 @@ test('production project, API key, app project number, auth domain or bucket can
 function initializeClient(env) {
   const source = fs.readFileSync(new URL('../src/firebase.js', import.meta.url), 'utf8');
   const compiled = buildSync({ stdin: { contents: source, sourcefile: 'src/firebase.js', resolveDir: process.cwd() }, bundle: false, platform: 'node', format: 'cjs', write: false, define: { 'import.meta.env': JSON.stringify(env) }, logLevel: 'silent' });
-  const calls = [], module = { exports: {} }, require = createRequire(import.meta.url);
+  const calls = [], apps = [], module = { exports: {} }, require = createRequire(import.meta.url);
   const firebase = {
-    initializeApp(config) { calls.push(['app', config]); return { options: config }; },
+    initializeApp(config, name = '[DEFAULT]') { calls.push(['app', config, name]); const app = { options: config, name }; apps.push(app); return app; },
+    getApp() { return apps.find(app => app.name === '[DEFAULT]'); }, getApps() { return apps; },
     getFirestore() { calls.push(['firestore']); return {}; }, initializeFirestore(_app, options) { calls.push(['firestore-emulator', options]); return {}; },
     getAuth() { return {}; }, signInAnonymously() { return Promise.resolve({ user: {} }); }, connectAuthEmulator(_auth, url) { calls.push(['auth-emulator', url]); },
     getStorage(app) { calls.push(['storage', app.options.storageBucket]); return {}; },
   };
   new Function('require', 'module', 'exports', 'location', 'console', compiled.outputFiles[0].text)(name => name.startsWith('firebase/') ? firebase : name.includes('firebase-client-environment.mjs') ? { firebaseClientEnvironment } : require(name), module, module.exports, { hostname: 'preview.fixture.vercel.app', host: 'preview.fixture.vercel.app', protocol: 'https:', origin: 'https://preview.fixture.vercel.app' }, { log() {}, error() {} });
-  return { calls, result: module.exports };
+  function initializeOperator() {
+    const operator = { exports: {} }, contents = fs.readFileSync(new URL('../src/studio/operator-auth.js', import.meta.url), 'utf8');
+    const compiledOperator = buildSync({ stdin: { contents, sourcefile: 'src/studio/operator-auth.js' }, bundle: false, platform: 'node', format: 'cjs', write: false, logLevel: 'silent' });
+    new Function('require', 'module', 'exports', 'location', compiledOperator.outputFiles[0].text)(() => firebase, operator, operator.exports, { origin: 'https://preview.fixture.vercel.app' });
+    return operator.exports.studioOperatorAuth();
+  }
+  return { calls, result: module.exports, initializeOperator };
 }
 
 test('the actual browser entry chooses SDK production/dev/emulator initialization without making any requests', async () => {
@@ -112,13 +135,27 @@ test('the actual browser entry chooses SDK production/dev/emulator initializatio
   await Promise.all([hosted.result.authReady, sandbox.result.authReady, invalid.result.authReady, normal.result.authReady]);
 });
 
-async function withViteEnvironment(publicConfig, vercelEnvironment, action) {
-  const names = ['VITE_STUDIO_FIREBASE_CONFIG', 'VITE_STUDIO_PREVIEW', 'VERCEL_ENV'];
+test('hosted operator login uses the existing project while sandbox operator login remains on emulators', async () => {
+  const hosted = initializeClient({ ...preview(), VITE_STUDIO_USE_EXISTING_AUTH: '1' }); hosted.initializeOperator();
+  assert.equal(hosted.result.firebaseEnvironment.mode, 'existing');
+  const operatorApp = hosted.calls.find(([action, , name]) => action === 'app' && name === 'studio-http-operator');
+  assert.equal(operatorApp[1].projectId, 'chatbot-viproomer');
+  assert.equal(hosted.calls.some(([action]) => action.endsWith('-emulator')), false);
+  const sandbox = initializeClient({ VITE_STUDIO_PREVIEW: 'sandbox', VITE_STUDIO_USE_EXISTING_AUTH: '1', VITE_STUDIO_FIREBASE_CONFIG: JSON.stringify(development) }); sandbox.initializeOperator();
+  assert.equal(sandbox.calls.filter(([action]) => action === 'auth-emulator').length, 2);
+  assert.equal(sandbox.calls.find(([action, , name]) => action === 'app' && name === 'studio-http-operator')[1].projectId, demoConfig.projectId);
+  await Promise.all([hosted.result.authReady, sandbox.result.authReady]);
+});
+
+async function withViteEnvironment(publicConfig, vercelEnvironment, action, { existingAuth, sandbox } = {}) {
+  const names = ['VITE_STUDIO_FIREBASE_CONFIG', 'VITE_STUDIO_PREVIEW', 'VITE_STUDIO_USE_EXISTING_AUTH', 'DEVELOPMENT_ISOLATED_PREVIEW', 'VERCEL_ENV'];
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
   try {
     process.env.VERCEL_ENV = vercelEnvironment;
     delete process.env.VITE_STUDIO_PREVIEW;
     process.env.VITE_STUDIO_FIREBASE_CONFIG = publicConfig;
+    if (existingAuth === undefined) delete process.env.VITE_STUDIO_USE_EXISTING_AUTH; else process.env.VITE_STUDIO_USE_EXISTING_AUTH = existingAuth;
+    if (sandbox === undefined) delete process.env.DEVELOPMENT_ISOLATED_PREVIEW; else process.env.DEVELOPMENT_ISOLATED_PREVIEW = sandbox;
     return await action();
   } finally {
     for (const name of names) { if (previous[name] == null) delete process.env[name]; else process.env[name] = previous[name]; }
@@ -157,4 +194,29 @@ test('the actual Vite config accepts the five-field public development JSON and 
     assert.equal(loaded.config.build.outDir, 'dist');
     assert.deepEqual(messages, []);
   });
+});
+
+test('the hosted Vercel panel build exposes only the explicit existing-auth opt-in', async () => {
+  await withViteEnvironment('', 'preview', async () => {
+    const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, fileURLToPath(new URL('../vite.config.js', import.meta.url)), process.cwd(), 'silent', quietLogger([]));
+    const define = loaded.config.define;
+    assert.equal(define['import.meta.env.VITE_STUDIO_PREVIEW'], JSON.stringify('isolated'));
+    assert.equal(define['import.meta.env.VITE_STUDIO_USE_EXISTING_AUTH'], JSON.stringify('1'));
+    const selected = firebaseClientEnvironment({ VITE_STUDIO_PREVIEW: JSON.parse(define['import.meta.env.VITE_STUDIO_PREVIEW']), VITE_STUDIO_USE_EXISTING_AUTH: JSON.parse(define['import.meta.env.VITE_STUDIO_USE_EXISTING_AUTH']) }, production);
+    assert.equal(selected.config, production); assert.equal(selected.emulators, false);
+  }, { existingAuth: '1' });
+});
+
+test('the actual sandbox Vite build strips inherited hosted auth and public config before client bundling', async () => {
+  const marker = 'INHERITED_CONFIG_MUST_NOT_REACH_SANDBOX';
+  await withViteEnvironment(JSON.stringify({ private_key: marker }), 'preview', async () => {
+    const loaded = await loadConfigFromFile({ command: 'serve', mode: 'development' }, fileURLToPath(new URL('../vite.config.js', import.meta.url)), process.cwd(), 'silent', quietLogger([]));
+    const define = loaded.config.define;
+    assert.equal(define['import.meta.env.VITE_STUDIO_PREVIEW'], JSON.stringify('sandbox'));
+    assert.equal(define['import.meta.env.VITE_STUDIO_USE_EXISTING_AUTH'], JSON.stringify('0'));
+    assert.equal(define['import.meta.env.VITE_STUDIO_FIREBASE_CONFIG'], JSON.stringify(''));
+    assert.equal(JSON.stringify(define).includes(marker), false);
+    const env = Object.fromEntries(Object.entries(define).map(([key, value]) => [key.replace('import.meta.env.', ''), JSON.parse(value)]));
+    assert.deepEqual(firebaseClientEnvironment(env, production).config, demoConfig);
+  }, { existingAuth: '1', sandbox: '1' });
 });
