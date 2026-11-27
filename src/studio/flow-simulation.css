@@ -1,0 +1,175 @@
+.studio-modal.flow-simulation-modal {
+  width: 950px;
+  padding: clamp(12px, 2vw, 24px);
+}
+
+.flow-simulation-mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.flow-simulation-mode .flow-field {
+  min-width: 240px;
+  margin: 0;
+}
+
+.flow-simulation-mode > p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.flow-simulation-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.flow-simulation-chat,
+.flow-simulation-inspector {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.flow-simulation-chat {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 320px;
+}
+
+.studio-app .flow-simulation-view h3 {
+  font-size: 14px;
+  line-height: 1.4;
+  margin-bottom: 5px;
+}
+
+.studio-app .flow-simulation-chat h3 {
+  margin: 0;
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+.flow-simulation-timeline {
+  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 160px;
+  max-height: min(45vh, 480px);
+  padding: 12px;
+  background: #f5f7f3;
+}
+
+.flow-simulation-timeline ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flow-simulation-bubble {
+  max-width: 88%;
+  align-self: flex-start;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 10px 10px 10px 3px;
+  overflow-wrap: anywhere;
+}
+
+.flow-simulation-bubble[data-speaker="Huésped"] {
+  align-self: flex-end;
+  background: #e4efdd;
+  border-color: #dce8d4;
+  border-radius: 10px 10px 3px 10px;
+}
+
+.flow-simulation-bubble span {
+  color: var(--flow-muted);
+  font-size: 11px;
+}
+
+.flow-simulation-bubble p {
+  white-space: pre-wrap;
+}
+
+.flow-preview-input.flow-simulation-composer {
+  padding: 0 12px 10px;
+}
+
+.studio-modal .flow-simulation-composer > label {
+  margin-top: 9px;
+}
+
+.flow-simulation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.studio-app .flow-simulation-status {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.flow-simulation-inspector {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 12px;
+  max-height: min(68vh, 600px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.flow-simulation-variables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  font-size: 12px;
+}
+
+.flow-simulation-variables > div {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 6px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.flow-simulation-variables dd {
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.flow-simulation-inspector .flow-trace {
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 730px) {
+  .flow-simulation-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .flow-simulation-chat {
+    min-height: 0;
+  }
+
+  .flow-simulation-timeline {
+    min-height: 100px;
+    max-height: 30vh;
+  }
+
+  .flow-simulation-inspector {
+    max-height: none;
+  }
+}

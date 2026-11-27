@@ -1,0 +1,12 @@
+import { spawn } from "node:child_process";
+import path from "node:path";
+const id = process.argv[2];
+if (!/^dpl_[A-Za-z0-9]+$/u.test(id || "")) throw new Error("ID inválido");
+const cli = path.join(process.env.APPDATA, "npm/node_modules/vercel/dist/index.js");
+const child = spawn(process.execPath, [cli, "api", `/v13/deployments/${id}`, "--raw"], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+const chunks = [];
+child.stdout.on("data", (part) => chunks.push(part)); child.stderr.resume();
+const code = await new Promise((resolve, reject) => { child.on("error", reject); child.on("close", resolve); });
+if (code !== 0) throw new Error("No se pudo consultar el despliegue");
+const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+console.log(JSON.stringify({ id: result.id, readyState: result.readyState, status: result.status, errorCode: result.errorCode, errorMessage: result.errorMessage, url: result.url }));

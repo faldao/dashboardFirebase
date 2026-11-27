@@ -1,23 +1,27 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import Icon from "./Icons";
+import WhatsAppConnection from "./WhatsAppConnection";
 
 const webhook = "/api/whatsappWebhook";
-const callback = "https://viproomertest5.vercel.app/api/whatsappWebhook";
+const callback = "https://viproomertest5.vercel.app/api/whatsappWebhook.mjs";
 
 export default function WhatsAppPage() {
   const [params] = useSearchParams();
   const promptId = params.get("prompt") || "ID_DEL_PROMPT";
   const [checking, setChecking] = useState(false);
   const [status, setStatus] = useState("");
+  const [reservationMode, setReservationMode] = useState("");
 
   async function checkWebhook() {
     setChecking(true);
     setStatus("");
+    setReservationMode("");
     try {
       const response = await fetch(webhook, { signal: AbortSignal.timeout(8000) });
-      const { configured, promptConfigured } = await response.json();
+      const { configured, promptConfigured, reservationMode: activeMode } = await response.json();
       if (response.ok && configured === true) {
+        setReservationMode(activeMode === "pilot" || activeMode === "production" ? activeMode : "off");
         setStatus(promptConfigured
           ? "El webhook responde y tiene las credenciales para la prueba con un prompt. Mandá el comando desde tu WhatsApp para verificar la respuesta."
           : "El webhook responde. Para probar un prompt, faltan credenciales de OpenAI o Firebase en Vercel.");
@@ -41,6 +45,7 @@ export default function WhatsAppPage() {
           <p>Intercambiá un mensaje con el número de prueba de Meta desde tu WhatsApp personal.</p>
         </div>
       </div>
+      <WhatsAppConnection />
       <section className="studio-panel studio-whatsapp" aria-labelledby="whatsapp-setup">
         <h2 id="whatsapp-setup">Configuración inicial</h2>
         <ol>
@@ -56,6 +61,18 @@ export default function WhatsAppPage() {
           {checking ? "Comprobando…" : "Comprobar webhook"}
         </button>
         {status && <p role="status">{status}</p>}
+        <h2>Flujo de reservas</h2>
+        {reservationMode === "pilot" || reservationMode === "production" ? (
+          <p>
+            {reservationMode === "pilot"
+              ? "Piloto habilitado para el remitente de prueba. Desde ese WhatsApp, "
+              : "Flujo habilitado para el número operativo. Desde WhatsApp, "}
+            escribí «Tengo una reserva» e incluí el nombre del titular y la fecha de ingreso. El alojamiento es opcional.
+          </p>
+        ) : <p>{reservationMode === "off"
+          ? "El servidor todavía tiene desactivado el flujo de reservas."
+          : "Comprobá el webhook para ver si el servidor tiene habilitado el flujo de reservas."}</p>}
+        <p>También podés cargar y simular el ejemplo desde <Link to="/flujos">Flujos</Link>.</p>
         <h2>Prueba con un prompt guardado</h2>
         <p>
           Abrí un prompt de la <Link to="/prompts">biblioteca</Link>, guardá los cambios y elegí

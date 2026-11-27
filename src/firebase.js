@@ -1,7 +1,7 @@
 // dashboard/src/firebase.js
 import { initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
-import { getAuth, signInAnonymously } from "firebase/auth";
+import { getFirestore, initializeFirestore } from "firebase/firestore";
+import { getAuth, signInAnonymously, connectAuthEmulator } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
@@ -14,12 +14,14 @@ const firebaseConfig = {
   measurementId: "G-RB2P991267",
 };
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app);
+export const isolatedPreview = import.meta.env.VITE_STUDIO_PREVIEW === 'isolated';
+const app = initializeApp(isolatedPreview ? {apiKey:'preview',projectId:'demo-agent-studio',authDomain:location.hostname,storageBucket:'demo-agent-studio.appspot.com',appId:'demo-agent-studio'} : firebaseConfig);
+export const db = isolatedPreview ? initializeFirestore(app,{host:location.host,ssl:location.protocol==='https:',experimentalForceLongPolling:true}) : getFirestore(app);
 export const storage = getStorage(app);
 
 // Autenticación anónima
 export const auth = getAuth(app);
+if (isolatedPreview) connectAuthEmulator(auth,`${location.origin}/__auth`,{disableWarnings:true});
 export const authReady = signInAnonymously(auth)
   .then((credential) => {
     console.log("🟢 Login anónimo exitoso");

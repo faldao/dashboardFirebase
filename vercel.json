@@ -1,7 +1,75 @@
 {
+  "functions": {
+    "api/studio-http.mjs": {
+      "maxDuration": 60
+    },
+    "api/conversations.mjs": {
+      "maxDuration": 30
+    },
+    "api/agents.mjs": {
+      "maxDuration": 60
+    },
+    "api/agent-runtime.mjs": {
+      "maxDuration": 60
+    },
+    "api/development.mjs": {
+      "maxDuration": 30
+    },
+    "api/development-events.mjs": {
+      "maxDuration": 30
+    },
+    "api/media.mjs": {
+      "maxDuration": 60
+    },
+    "api/development-worker.mjs": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "studio-development"
+        }
+      ]
+    }
+  },
   "routes": [
-    { "src": "/api/whatsappWebhook", "dest": "https://viproomertest5.vercel.app/api/whatsappWebhook" },
-    { "handle": "filesystem" },
-    { "src": "/.*", "dest": "/index.html" }
+    {
+      "src": "/api/whatsappWebhook",
+      "dest": "https://viproomertest5.vercel.app/api/whatsappWebhook.mjs"
+    },
+    {
+      "src": "/api/studio-http",
+      "dest": "/api/studio-http.mjs"
+    },
+    {
+      "src": "/api/conversations",
+      "dest": "/api/conversations.mjs"
+    },
+    {
+      "src": "/api/agents",
+      "dest": "/api/agents.mjs"
+    },
+    {
+      "src": "/api/agent-runtime",
+      "dest": "/api/agent-runtime.mjs"
+    },
+    {
+      "src": "/api/development",
+      "dest": "/api/development.mjs"
+    },
+    {
+      "src": "/api/development-events",
+      "dest": "/api/development-events.mjs"
+    },
+    {
+      "src": "/api/media",
+      "dest": "/api/media.mjs"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/.*",
+      "dest": "/index.html"
+    }
   ]
 }

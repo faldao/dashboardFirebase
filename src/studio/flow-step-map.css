@@ -1,0 +1,212 @@
+.flow-step-map {
+  --map-neutral: #3e6753;
+  --map-alt: #735521;
+  --map-alt-bg: #fbf2df;
+  --map-incoming-width: 52px;
+  --map-outgoing-width: 65px;
+  --map-link-gap: 24px;
+  min-width: 0;
+  padding: 15px;
+}
+
+.flow-map-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.flow-map-heading > span,
+.flow-map-labels {
+  color: var(--flow-muted);
+}
+
+.flow-map-labels,
+.flow-map-row {
+  display: grid;
+  grid-template-columns: var(--map-incoming-width) minmax(0, 1fr) var(--map-outgoing-width);
+}
+
+.flow-map-labels {
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.flow-map-labels > :nth-child(2) {
+  padding-inline-start: 8px;
+}
+
+.flow-map-labels > :last-child {
+  text-align: end;
+}
+
+.flow-map-list {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.flow-map-row {
+  grid-template-rows: minmax(48px, auto) var(--map-link-gap);
+  row-gap: 0;
+}
+
+.flow-map-step {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dce4dc;
+  border-radius: 8px;
+  background: #fafbf9;
+  color: #1d2f26;
+  padding: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flow-map-step:hover,
+.flow-map-step[aria-current] {
+  background: #eaf4eb;
+  border-color: #99c2a6;
+}
+
+.flow-map-number {
+  display: grid;
+  place-items: center;
+  flex: 0 0 25px;
+  min-height: 25px;
+  border-radius: 6px;
+  background: #e9efe8;
+  color: #365644;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.flow-map-caption {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.24;
+}
+
+.flow-map-caption small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--flow-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.flow-map-incoming {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px 2px 0 0;
+}
+
+.flow-map-outgoing {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  display: grid;
+  align-content: end;
+  justify-items: end;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 0 17px 6px;
+}
+
+.flow-map-reference,
+.flow-map-direct,
+.flow-map-alternative {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 21px;
+  min-width: 0;
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--map-neutral);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.flow-map-reference {
+  max-width: 100%;
+}
+
+.flow-map-direct {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: center;
+  padding: 0 4px;
+}
+
+.flow-map-alternative {
+  position: relative;
+  min-width: 37px;
+  max-width: 100%;
+  padding-inline: 3px;
+  background: var(--map-alt-bg);
+  color: var(--map-alt);
+}
+
+.flow-map-reference:hover,
+.flow-map-direct:hover {
+  background: #e8f2e9;
+}
+
+.flow-map-alternative:hover {
+  background: #f4e4c4;
+}
+
+.flow-map-peer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-step-map :is(button, select):focus-visible {
+  outline: 2px solid #4d8467;
+  outline-offset: 1px;
+}
+
+@media (max-width: 520px) {
+  .flow-step-map {
+    --map-incoming-width: 47px;
+    --map-outgoing-width: 61px;
+    padding: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .flow-step-map {
+    --map-link-gap: 44px;
+  }
+
+  .flow-map-reference,
+  .flow-map-direct,
+  .flow-map-alternative {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

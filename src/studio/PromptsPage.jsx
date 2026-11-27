@@ -13,7 +13,8 @@ import {
   resourceId,
   serializePrompt,
 } from "../../lib/studio/model.mjs";
-import { readPrompt, savePrompt, trashPrompt } from "./store";
+import { readPrompt as readLegacyPrompt, savePrompt as saveLegacyPrompt, trashPrompt as trashLegacyPrompt, createAgentPromptStore } from "./store";
+import { agentPath, useAgentWorkspace } from "./AgentWorkspace";
 import {
   dateLabel,
   downloadJson,
@@ -31,6 +32,11 @@ const types = {
 };
 export default function PromptsPage() {
   const { prompts, loading, notify } = useStudio();
+  const agent = useAgentWorkspace();
+  const promptStore = agent ? createAgentPromptStore({ agentId: agent.agentId, getWorkspace: () => agent.workspace, saveWorkspace: agent.saveWorkspace })
+    : { readPrompt: readLegacyPrompt, savePrompt: saveLegacyPrompt, trashPrompt: trashLegacyPrompt };
+  const { readPrompt, savePrompt, trashPrompt } = promptStore;
+  const promptPath = id => agent ? agentPath(agent.agentId, "prompts", id) : `/prompts/${encodeURIComponent(id)}`;
   const params = useParams(),
     [searchParams] = useSearchParams(),
     navigate = useNavigate();
@@ -71,6 +77,10 @@ export default function PromptsPage() {
     !!record &&
     JSON.stringify(cleanResource(draft)) !==
       JSON.stringify(cleanResource(normalizePrompt(record, record.id)));
+  useEffect(() => {
+    agent?.setResourceDirty?.("prompt", dirty || Boolean(create));
+    return () => agent?.setResourceDirty?.("prompt", false);
+  }, [agent?.agentId, agent?.setResourceDirty, dirty, Boolean(create)]);
   const preview = draft ? promptText(draft) : "";
   async function load(id = selectedId) {
     const sequence = ++loadSequence.current;
@@ -97,9 +107,10 @@ export default function PromptsPage() {
     }
   }
   useEffect(() => {
+    if (agent?.loading) { setFetching(true); return; }
     load(selectedId);
     return () => { loadSequence.current++; };
-  }, [selectedId]);
+  }, [selectedId, agent?.agentId, agent?.loading]);
   useEffect(() => {
     if (tab === "json" && draft)
       setJson(JSON.stringify(cleanResource(draft), null, 2));
@@ -113,7 +124,7 @@ export default function PromptsPage() {
     )
       return;
     setTab("content");
-    navigate(`/prompts/${encodeURIComponent(id)}`);
+    navigate(promptPath(id));
   }
   async function perform(action) {
     setPending(true);
@@ -133,7 +144,7 @@ export default function PromptsPage() {
       });
       setRecord(saved);
       setDraft(normalizePrompt(saved, saved.id));
-      notify("Prompt guardado en Firebase.");
+      notify(agent ? "Prompt guardado en el borrador de este agente." : "Prompt guardado en Firebase.");
     });
   }
   function duplicate(value) {
@@ -163,7 +174,7 @@ export default function PromptsPage() {
             </span>
           </h1>
           <p>
-            Organizá, editá y versioná las instrucciones que utiliza tu backend.
+            {agent ? "Editá las instrucciones del borrador de este agente. Los prompts originales se conservan." : "Organizá, editá y versioná las instrucciones que utiliza tu backend."}
           </p>
         </div>
         <div className="studio-heading-actions">
@@ -311,7 +322,7 @@ export default function PromptsPage() {
           </div>
           <div className="studio-library-footer">
             <span className="studio-online-dot" />
-            Los cambios se guardan en Firebase
+            {agent ? "Borrador de este agente" : "Los cambios se guardan en Firebase"}
           </div>
         </aside>
         <section className="studio-panel studio-editor-panel">
@@ -385,7 +396,7 @@ export default function PromptsPage() {
                     onClick={() =>
                       perform(async () => {
                         const deleted = !record._studio?.deleted;
-                        const value = await trashPrompt(record.id, deleted);
+                        const value = await trashPrompt(record.id, deleted, { expectedRevision: record._studio?.revision || 0 });
                         setRecord(value);
                         setDraft(normalizePrompt(value, value.id));
                         notify(
@@ -409,7 +420,7 @@ export default function PromptsPage() {
                     <Icon name="check" size={16} />
                     {pending ? "Guardando…" : "Guardar cambios"}
                   </button>
-                  {!record._studio?.deleted && (
+                  {!agent && !record._studio?.deleted && (
                     <button
                       type="button"
                       className="studio-button secondary"
@@ -490,13 +501,7 @@ export default function PromptsPage() {
                       </label>
                       <label>
                         Modelo
-                        <input
-                          value={draft.model}
-                          onChange={(event) =>
-                            setDraft({ ...draft, model: event.target.value })
-                          }
-                          placeholder="Definido por el backend"
-                        />
+                        <input value="gpt-6-luna" readOnly />
                       </label>
                       <label>
                         Temperatura
@@ -842,7 +847,7 @@ export default function PromptsPage() {
                 await savePrompt(candidate, { create: true });
                 setCreate(null);
                 setTrash(false);
-                navigate(`/prompts/${encodeURIComponent(id)}`);
+                navigate(promptPath(id));
                 notify("Prompt creado. Ya podés editar sus instrucciones.");
               });
             }}

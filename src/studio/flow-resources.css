@@ -1,0 +1,130 @@
+.flow-resource-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.flow-resource-panel header {
+  display: grid;
+  gap: 4px;
+}
+
+.flow-resource-panel header p,
+.flow-resource-note {
+  color: var(--flow-muted);
+  font-size: 12px;
+}
+
+.flow-resource-form {
+  display: grid;
+  grid-template-columns: minmax(145px, 2fr) minmax(145px, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.flow-resource-form-variables {
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+}
+
+.flow-resource-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.flow-resource-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 0;
+  border-top: 1px solid #e3e9e4;
+}
+
+.flow-resource-items li > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.flow-resource-items li small {
+  display: block;
+  color: var(--flow-muted);
+  margin-top: 2px;
+}
+
+.flow-resource-items .flow-resource-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 650;
+}
+
+.flow-resource-link svg {
+  flex: 0 0 13px;
+}
+
+.flow-resource-scope {
+  justify-self: start;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: #edf2ed;
+  color: #466355;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  max-width: 220px;
+}
+
+.flow-resource-row-actions {
+  grid-column: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 7px;
+}
+
+.flow-resource-form .flow-resource-row-actions {
+  grid-column: auto;
+}
+
+.flow-resource-row-actions select {
+  min-height: 34px;
+  border: 1px solid #dbe3dc;
+  border-radius: 6px;
+  background: #f8faf7;
+  color: #263e32;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.studio-button.flow-resource-remove {
+  padding-inline: 9px;
+}
+
+.flow-resource-error {
+  color: #943825;
+  font-size: 12px;
+}
+
+.flow-resource-outputs h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+@media (max-width: 780px) {
+  .flow-resource-items li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  }
+
+  .flow-resource-row-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .flow-resource-form {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+}

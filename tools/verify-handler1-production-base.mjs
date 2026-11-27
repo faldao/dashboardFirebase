@@ -1,0 +1,20 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const manifest = JSON.parse(await fs.readFile(path.join(workspace, '.vercel/connected-reservation-handler1-chatbot-firestore-v1-manifest.json'), 'utf8'));
+const metadata = JSON.parse(await fs.readFile(path.join(workspace, '.vercel/connected-reservation-handler1-chatbot-firestore-v1/.vercel/project.json'), 'utf8'));
+const expectedDeployment = process.argv[2] || manifest.baselineDeployment;
+if (!/^dpl_[A-Za-z0-9]+$/u.test(expectedDeployment)) throw new Error('ID de deployment inválido.');
+const cli = path.join(process.env.APPDATA, 'npm/node_modules/vercel/dist/index.js');
+const child = spawn(process.execPath, [cli, 'api', `/v4/aliases/viproomertest5.vercel.app?teamId=${metadata.orgId}`, '--raw'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+const chunks = [];
+child.stdout.on('data', chunk => chunks.push(chunk));
+child.stderr.resume();
+const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+if (code !== 0) throw new Error('No se pudo verificar la versión activa.');
+const alias = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+if (alias.projectId !== metadata.projectId || alias.deployment?.id !== expectedDeployment) throw new Error('La versión activa no coincide con la esperada; hay que revisar producción antes de continuar.');
+console.log(JSON.stringify({ deployment_matches_expected: true, deployment: expectedDeployment, changed_files: manifest.replacements.map(item => item.path), added_files: manifest.additions }));

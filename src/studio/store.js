@@ -9,18 +9,31 @@ import {
 } from "firebase/firestore";
 import { authReady, db } from "../firebase";
 import { nextResource, PROMPTS_COLLECTION, resourceId } from "../../lib/studio/model.mjs";
+import { DEFAULT_GUEST_ASSISTANCE_PROMPTS } from "../../lib/guest-assistance/prompts.mjs";
+export { createAgentPromptStore } from "../../lib/studio/agent-resources.mjs";
 
 const knownPrompts = [
   "DETECTOR_IDIOMA",
   "HANDLER0",
   "HANDLER0_CONVERSACIONAL",
+  'INICIO_CONVERSACION_SILENCIOSO',
+  'INICIO_CONVERSACION_CONVERSACIONAL',
+  'DATOS_USUARIO_SILENCIOSO',
+  'DATOS_USUARIO_CONVERSACIONAL',
+  'BUSQUEDA_RESERVA_SILENCIOSO',
+  'BUSQUEDA_RESERVA_CONVERSACIONAL',
+  'RESERVA_FUTURA_SILENCIOSO',
+  'RESERVA_FUTURA_CONVERSACIONAL',
   "HANDLER1",
+  "HANDLER1_EXTRACTOR",
   "HANDLER1_CONVERSACIONAL",
   "HANDLER2",
   "HANDLER2_CONVERSACIONAL",
   "HANDLER3",
   "HANDLER3_CONVERSACIONAL",
   "CORE_RESERVA",
+  "RESERVATION_IDENTIFICATION",
+  ...Object.keys(DEFAULT_GUEST_ASSISTANCE_PROMPTS),
 ];
 export function subscribePrompts(onData, onError) {
   let cancelled = false,

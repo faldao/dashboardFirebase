@@ -2,6 +2,8 @@ old/
 docs/
 test/
 tools/
+.integration-staging/
+resguardos/
 node_modules/
 .env
 .env.*
