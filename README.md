@@ -39,3 +39,9 @@ En `/conversaciones`, los operadores habilitados pueden consultar el historial d
 
 [Uso, almacenamiento y configuración de Conversaciones](docs/conversaciones-whatsapp.md)
 
+## Desarrollo desde Agent Studio
+
+En `/desarrollo`, los operadores habilitados pueden trabajar sobre tareas de código con IA, inspeccionar cambios, editar archivos, ejecutar verificaciones, abrir previews y guardar commits. La publicación exige una versión Git verificada y una acción explícita del operador.
+
+[Configuración y uso de Desarrollo](docs/desarrollo.md) · [Variables necesarias](.env.example) · [Optimización de fotos del catálogo](docs/catalog-image-optimization.md)
+

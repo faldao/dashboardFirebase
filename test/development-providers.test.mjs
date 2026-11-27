@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import OpenAI from 'openai';
 import vm from 'node:vm';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createDevelopmentProvidersFromEnvironment, createOpenAIAgentsProvider, createVercelSandboxProvider, DevelopmentProviderError, isRootTerminalEvent } from '../lib/development/providers/index.mjs';
 
 const remote = 'wss://codex-cloud-environments.chatgpt.com/executor?binding=a%2Fb&signature=x%3D%3D';
@@ -150,7 +151,9 @@ function sandboxFixture(overrides = {}) {
   const processes = new Map();
   function command(params) {
     const id = `cmd_${processes.size + 1}`;
-    const result = { cmdId: id, exitCode: params.detached ? null : 0, startedAt: 1, async *logs() { yield { stream: 'stdout', data: 'ok' }; }, async kill() { calls.push(['kill', id]); } };
+    const result = { cmdId: id, exitCode: params.detached ? null : 0, startedAt: 1,
+      async wait({ signal } = {}) { calls.push(['wait', id]); if (result.exitCode === null) await delay(60_000, undefined, { signal }); return result; },
+      async *logs() { calls.push(['logs', id]); yield { stream: 'stdout', data: 'ok' }; }, async kill() { calls.push(['kill', id]); } };
     processes.set(id, result);
     return result;
   }
@@ -179,8 +182,8 @@ function sandboxFixture(overrides = {}) {
     async create(params) { calls.push(['create', params]); return sandbox; },
     async get(params) { calls.push(['get', params]); if (params.resume) { currentId = 'vm_2'; vmStatus = 'running'; } return sandbox; },
   };
-  const config = { token: 'dedicated-sandbox-token', teamId: 'team_dev', projectId: 'prj_dev', executorApiKey: 'environment-only-key', mainApiKey: 'main-only-key', Sandbox };
-  return { calls, files, sandbox, config, provider: createVercelSandboxProvider(config), setStatus(status) { vmStatus = status; } };
+  const config = { token: 'dedicated-sandbox-token', teamId: 'team_dev', projectId: 'prj_dev', executorApiKey: 'environment-only-key', mainApiKey: 'main-only-key', Sandbox, commandPollWaitMs: 1 };
+  return { calls, files, processes, sandbox, config, provider: createVercelSandboxProvider(config), setStatus(status) { vmStatus = status; } };
 }
 
 test('Sandbox create uses dedicated scope and real workspace without any API/Git credential in VM', async () => {
@@ -239,14 +242,54 @@ test('attach never resumes; pause and snapshot stop filesystem state; resume doe
 });
 
 test('detached command IDs are VM-bound; output never waits for a live server', async () => {
-  const { provider } = sandboxFixture();
+  const { provider, calls } = sandboxFixture();
   const started = await provider.runCommand('task_test', { command: 'npm', args: ['install'], detached: true });
   assert.equal(started.running, true);
   const health = await provider.retrieveCommand('task_test', { ...started, includeOutput: true });
   assert.equal(health.running, true);
   assert.equal(health.stdout, undefined);
+  assert.equal(calls.filter(([type]) => type === 'wait').length, 1);
+  assert.equal(calls.some(([type]) => type === 'kill' || type === 'logs'), false);
   await provider.resume('task_test');
   await assert.rejects(provider.retrieveCommand('task_test', started), { code: 'SANDBOX_PROCESS_SESSION_CHANGED' });
+});
+
+test('bounded command polling recognizes wait completion despite stale null metadata and reads only terminal output', async () => {
+  const { provider, processes, calls } = sandboxFixture();
+  const started = await provider.runCommand('task_test', { command: 'npm', args: ['ci'], detached: true });
+  const command = processes.get(started.commandId);
+  command.wait = async ({ signal }) => {
+    assert.equal(signal.aborted, false);
+    return { ...command, exitCode: 0, durationMs: 123 };
+  };
+  const completed = await provider.retrieveCommand('task_test', { ...started, includeOutput: true });
+  assert.equal(command.exitCode, null);
+  assert.equal(completed.exitCode, 0);
+  assert.equal(completed.running, false);
+  assert.equal(completed.durationMs, 123);
+  assert.equal(completed.stdout, 'ok');
+  assert.equal(calls.filter(([type]) => type === 'logs').length, 1);
+  assert.equal(calls.some(([type]) => type === 'kill'), false);
+  command.exitCode = 7;
+  command.wait = async () => { throw Error('Terminal metadata must not wait again'); };
+  const failed = await provider.retrieveCommand('task_test', started);
+  assert.equal(failed.exitCode, 7);
+  assert.equal(failed.running, false);
+});
+
+test('command poll timeout leaves process running while caller cancellation and other SDK errors propagate', async () => {
+  const fixture = sandboxFixture();
+  const provider = createVercelSandboxProvider({ ...fixture.config, commandPollWaitMs: 100 });
+  const started = await provider.runCommand('task_test', { command: 'npm', args: ['ci'], detached: true });
+  const controller = new AbortController();
+  const pending = provider.retrieveCommand('task_test', { ...started, signal: controller.signal });
+  setTimeout(() => controller.abort(), 1);
+  await assert.rejects(pending, { code: 'PROVIDER_REQUEST_ABORTED' });
+  fixture.processes.get(started.commandId).wait = async () => { throw Object.assign(new Error('SDK failure'), { status: 503 }); };
+  await assert.rejects(provider.retrieveCommand('task_test', started), { code: 'PROVIDER_REQUEST_FAILED', status: 503 });
+  assert.equal(fixture.processes.get(started.commandId).exitCode, null);
+  assert.equal(fixture.calls.some(([type]) => type === 'kill' || type === 'logs'), false);
+  for (const commandPollWaitMs of [0, 5001, 1.5]) assert.throws(() => createVercelSandboxProvider({ ...fixture.config, commandPollWaitMs }), { status: 400 });
 });
 
 test('preview URL is the exact SDK domain and readiness verifies the real backend and demo emulators', async () => {
@@ -282,6 +325,28 @@ test('files use bounded workspace paths and actual symlink containment', async (
   await assert.rejects(provider.writeFiles('task_test', [{ path: 'escape', content: 'bad' }]), { code: 'PATH_OUTSIDE_WORKSPACE' });
   sandbox.fs.realpath = async p => p.endsWith('/link.txt') ? '/vercel/sandbox/.env' : p;
   await assert.rejects(provider.readFile('task_test', 'link.txt'), { code: 'SENSITIVE_WORKSPACE_PATH' });
+});
+
+test('internal symlink aliases to reserved files are rejected for reads and writes while normal paths and .env.example remain usable', async () => {
+  const blocked = sandboxFixture();
+  blocked.sandbox.fs.realpath = async p => {
+    if (p === '/vercel/sandbox/source.js') return '/vercel/sandbox/.env';
+    if (p === '/vercel/sandbox/settings.js') return '/vercel/sandbox/.git/config';
+    if (p === '/vercel/sandbox/metadata/new.js') throw Object.assign(new Error('Absent test file'), { code: 'ENOENT' });
+    if (p === '/vercel/sandbox/metadata') return '/vercel/sandbox/.git';
+    return p;
+  };
+  for (const filePath of ['source.js', 'settings.js']) {
+    await assert.rejects(blocked.provider.readFile('task_test', filePath), { code: 'SENSITIVE_WORKSPACE_PATH' });
+    await assert.rejects(blocked.provider.writeFiles('task_test', [{ path: filePath, content: 'blocked' }]), { code: 'SENSITIVE_WORKSPACE_PATH' });
+  }
+  await assert.rejects(blocked.provider.writeFiles('task_test', [{ path: 'metadata/new.js', content: 'blocked' }]), { code: 'SENSITIVE_WORKSPACE_PATH' });
+  assert.equal(blocked.calls.some(([type]) => type === 'write' || type === 'mkdir'), false);
+  const normal = sandboxFixture();
+  await normal.provider.writeFiles('task_test', [{ path: 'src/normal.js', content: 'export default true;' }, { path: '.env.example', content: 'EXAMPLE_VALUE=public-placeholder' }]);
+  assert.equal((await normal.provider.readFile('task_test', 'src/normal.js')).content, 'export default true;');
+  assert.equal((await normal.provider.readFile('task_test', '.env.example')).content, 'EXAMPLE_VALUE=public-placeholder');
+  assert.equal((await normal.provider.runCommand('task_test', { command: 'node', args: ['--version'] })).exitCode, 0, 'normal workspace root remains an allowed cwd');
 });
 
 test('binary export reads real bytes directly without command-log truncation and rejects keys', async () => {
@@ -321,6 +386,7 @@ test('preview capability is short-lived, env-only and cannot override permanent 
   assert.equal(params.env.STUDIO_PREVIEW_ACCESS_TOKEN, accessToken);
   assert.equal(params.env.STUDIO_PREVIEW_EXPIRES_AT, String(expiresAt));
   assert.equal(params.env.STUDIO_PREVIEW_ALLOWED_FRAME_ORIGIN, 'https://studio.example.com');
+  assert.equal(params.env.STUDIO_PREVIEW_HOST, new URL(result.url).hostname);
   assert.equal(params.env.DEVELOPMENT_ISOLATED_PREVIEW, '1');
   assert.doesNotMatch(JSON.stringify(params.args), new RegExp(accessToken));
   assert.doesNotMatch(JSON.stringify(result), new RegExp(accessToken));

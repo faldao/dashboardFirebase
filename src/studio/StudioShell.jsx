@@ -7,6 +7,7 @@ import { useHttpBackend } from "./HttpBackend";
 import Icon from "./Icons";
 import "./studio.css";
 import "./agents.css";
+import { firebaseEnvironment, firebaseEnvironmentIssue } from '../firebase';
 
 const StudioContext = createContext(null);
 export const useStudio = () => useContext(StudioContext);
@@ -270,6 +271,6 @@ export function DevelopmentShell() {
     <Link to="/agentes" className="studio-brand"><span className="studio-brand-symbol">v<span>·</span></span><span>viproomer<small>AGENT STUDIO</small></span></Link>
     <p className="studio-nav-label">PROYECTO</p><nav aria-label="Navegación principal"><NavLink to="/agentes" className="studio-nav-link"><Icon name="chat" /><span>Agentes</span></NavLink><NavLink to="/desarrollo" className="studio-nav-link active" onClick={()=>setMenu(false)}><GitBranch size={18} /><span>Desarrollo</span></NavLink></nav>
     <div className="studio-sidebar-bottom"><span className="studio-avatar">DEV</span><div>Agent Studio<small>Administración del proyecto</small></div></div></aside>
-    <div className="studio-main"><header className="studio-topbar"><div className="studio-breadcrumb"><button className="studio-menu-button" aria-label="Abrir navegación" onClick={()=>setMenu(!menu)}>☰</button><Link to="/agentes">Agent Studio</Link><span>/</span><strong>Desarrollo</strong></div></header><main className="studio-content"><Outlet /></main></div>
+    <div className="studio-main"><header className="studio-topbar"><div className="studio-breadcrumb"><button className="studio-menu-button" aria-label="Abrir navegación" onClick={()=>setMenu(!menu)}>☰</button><Link to="/agentes">Agent Studio</Link><span>/</span><strong>Desarrollo</strong></div></header><main className="studio-content">{firebaseEnvironmentIssue&&<div className="studio-alert" role="alert"><p>{firebaseEnvironmentIssue}</p></div>}{firebaseEnvironment.mode==='emulator'&&<div className="studio-alert" role="status"><p>Entorno de prueba con Firebase emulado. En un preview alojado en Vercel, configurá el proyecto Firebase de desarrollo para ingresar.</p></div>}<Outlet /></main></div>
   </div>;
 }

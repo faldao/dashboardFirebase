@@ -22,6 +22,7 @@ export function createDevelopmentHandler({services=loadDevelopmentServices}={}) 
       if(input.action==='load') {let recoveryWarning=null;try{await s.coordinator.wake(task);}catch{recoveryWarning='La tarea se recuperó, pero la cola de ejecución no está disponible. Revisá la configuración antes de continuar.';}return res.status(200).json({task:{...publicTask(task),...(recoveryWarning?{recoveryWarning}:{})}});}
       if(input.action==='events')return res.status(200).json({events:await s.store.events(task.id,owner,input.after),task:publicTask(task)});
       if(input.action==='cancel')return res.status(200).json({task:publicTask(await s.coordinator.cancel(owner,task.id))});
+      if(task.repository!==s.config.repository||task.project&&task.project!==s.config.projectId)fail(409,'La tarea pertenece a otra configuración de proyecto. Restaurá esa configuración para operar sobre sus archivos o versiones.');
       if(input.action==='versions')return res.status(200).json({versions:task.versions,task:publicTask(task)});
       if(input.action==='diff') {
         if(input.sha){if(!task.versions.some(v=>v.sha===input.sha))fail(404,'La versión no pertenece a esta tarea.');const comparison=await s.git.diff(input.sha,task.baseSha);return res.status(200).json({diff:{revision:input.sha,files:(comparison.files||[]).map(f=>({path:f.filename,status:f.status,patch:f.patch||'',binary:!f.patch})),truncated:Boolean(comparison.files?.length>=300)},task:publicTask(task)});}

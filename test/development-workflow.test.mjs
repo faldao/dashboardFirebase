@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import OpenAI from 'openai';
 import { createDevelopmentHandler } from '../api/development.mjs';
 import { createDevelopmentStore } from '../lib/development/store.mjs';
@@ -26,7 +27,7 @@ const config = {
   sandboxProjectId: 'sandbox_project_fixture', sandboxTeamId: 'sandbox_team_fixture', sandboxToken: 'fixture-dedicated-sandbox-token',
   githubToken: 'fixture-github-backend-only', deployToken: 'fixture-vercel-deploy-backend-only',
   apiKey: 'fixture-openai-backend-only', executorApiKey: 'fixture-executor-environment-only', model: 'fixture-explicit-model', executorVersion: '0.174.0-alpha.8',
-  queueConfigured: true, workspaceDirectory: WORKSPACE, turnTimeoutMs: 1_200_000, idleSeconds: 300, timeoutMs: 300_000, previewPort: 5173,
+  queueConfigured: true, workspaceDirectory: WORKSPACE, turnTimeoutMs: 1_200_000, idleSeconds: 300, timeoutMs: 300_000, previewPort: 5173, adminOrigin: 'https://studio.fixture.test',
 };
 
 /** All synthetic providers and virtual VM state are confined to this test file.
@@ -40,7 +41,7 @@ function workflowFixture() {
     session: null, connected: false, submissions: new Map(), turns: [{ id: 'turn_previous', status: 'completed', subagent_id: null }], items: [],
     requiredActions: [], requiresAction: false, rootStatus: null, actionResponses: [],
     publishTurn: false, finishTurn: false, sessionStatus: 'idle', resource: null, commandCounter: 0, processRecords: new Map(), receipts: new Map(),
-    autoPassCommands: true, autoItems: true, tree: BASE_TREE, checkedOut: false, branchHead: null, deployment: null, failSessionPoll: false, failItemsPoll: false, vmGeneration: 1,
+    autoPassCommands: true, autoItems: true, tree: BASE_TREE, checkedOut: false, branchHead: null, deployment: null, failSessionPoll: false, failItemsPoll: false, vmGeneration: 1, configOverrides: {}, previewReady: true, deferProcessKill: false,
     files: new Map([
       ['package.json', Buffer.from(JSON.stringify({ scripts: { dev: 'vite', lint: 'node lint.mjs', test: 'node --test', build: 'vite build' } }))],
       ['package-lock.json', Buffer.from('{"lockfileVersion":3}')],
@@ -112,7 +113,9 @@ function workflowFixture() {
   };
   function commandRecord({ exitCode = 0, stdout = '', detached = false } = {}) {
     const id = `cmd_${++state.commandCounter}`;
-    const record = { cmdId: id, exitCode: detached ? null : exitCode, startedAt: Date.now(), async *logs() { if (stdout) yield { stream: 'stdout', data: stdout }; }, async kill() { record.exitCode = 143; } };
+    const record = { cmdId: id, exitCode: detached ? null : exitCode, startedAt: Date.now(),
+      async wait({ signal } = {}) { if (record.exitCode === null) await delay(60_000, undefined, { signal }); return record; },
+      async *logs() { if (stdout) yield { stream: 'stdout', data: stdout }; }, async kill() { calls.push({ provider: 'vm_command', action: 'kill', id }); record.terminationRequested = true; if (!state.deferProcessKill) record.exitCode = 143; } };
     state.processRecords.set(id, record);
     return record;
   }
@@ -129,7 +132,14 @@ function workflowFixture() {
     }
     if (params.cmd === 'npm') { assert.deepEqual(params.args, ['install', '--global', '@openai/codex@0.174.0-alpha.8']); return commandRecord(); }
     assert.equal(params.cmd, 'node');
+    if (params.args[0] === 'tools/development-preview.mjs') {
+      assert.equal(params.detached, true);
+      assert.match(params.env.STUDIO_PREVIEW_ACCESS_TOKEN, /^[a-f0-9]{64}$/u);
+      assert.equal(params.env.STUDIO_PREVIEW_ALLOWED_FRAME_ORIGIN, config.adminOrigin);
+      return commandRecord({ detached: true });
+    }
     const programIndex = params.args.indexOf('-e') + 1, program = params.args[programIndex], args = params.args.slice(programIndex + 1);
+    if (program.includes('/__studio_health')) return commandRecord({ exitCode: state.previewReady ? 0 : 1 });
     if (program.includes('studio.baseSha')) {
       assert.deepEqual(args, [`https://github.com/${config.repository}.git`, BASE, state.resource.branch, WORKSPACE]);
       state.checkedOut = true; return commandRecord({ stdout: '{}' });
@@ -209,16 +219,17 @@ function workflowFixture() {
     throw Error(`Unexpected in-memory Vercel route: ${url.pathname}`);
   };
   function restart() {
+    const activeConfig = { ...config, ...state.configOverrides };
     const store = createDevelopmentStore(databaseFixture.database, KEY);
     const client = new OpenAI({ apiKey: config.apiKey, fetch: openaiFetch, maxRetries: 0, logLevel: 'off' });
     const agents = createOpenAIAgentsProvider({ apiKey: config.apiKey, model: config.model, workspaceDirectory: WORKSPACE, client });
-    const sandbox = createVercelSandboxProvider({ token: config.sandboxToken, teamId: config.sandboxTeamId, projectId: config.sandboxProjectId, executorApiKey: config.executorApiKey, mainApiKey: config.apiKey, workspaceDirectory: WORKSPACE, repository: config.repository, executorPackage: `@openai/codex@${config.executorVersion}`, Sandbox });
+    const sandbox = createVercelSandboxProvider({ token: config.sandboxToken, teamId: config.sandboxTeamId, projectId: config.sandboxProjectId, executorApiKey: config.executorApiKey, mainApiKey: config.apiKey, workspaceDirectory: WORKSPACE, repository: config.repository, executorPackage: `@openai/codex@${config.executorVersion}`, commandPollWaitMs: 1, Sandbox });
     const workspace = createWorkspaceService(sandbox, config), commands = createCommandService(sandbox, workspace, config);
     const git = createGitService(config, { fetchImpl: gitFetch }), deploy = createDeployService(config, { git, fetchImpl: deployFetch });
     const queue = { async send(payload, options) { calls.push({ provider: 'queue', payload: structuredClone(payload), options: structuredClone(options) }); queued.push(structuredClone(payload)); } };
-    const coordinator = createDevelopmentCoordinator({ store, queue, agents, sandbox, workspace, commands, git, deploy, config });
+    const coordinator = createDevelopmentCoordinator({ store, queue, agents, sandbox, workspace, commands, git, deploy, config: activeConfig });
     instances.add(client);
-    return { store, agents, sandbox, coordinator, workspace, config, configuration: configuration(config), allowedOrigins: new Set(['https://studio.fixture.test']), uids: new Set([OWNER]), auth: { async verifyIdToken(token, revoked) { assert.equal(token, 'test-operator-token'); assert.equal(revoked, true); return { uid: OWNER, firebase: { sign_in_provider: 'password' } }; } } };
+    return { store, agents, sandbox, coordinator, workspace, config: activeConfig, configuration: configuration(activeConfig), allowedOrigins: new Set(['https://studio.fixture.test']), uids: new Set([OWNER]), auth: { async verifyIdToken(token, revoked) { assert.equal(token, 'test-operator-token'); assert.equal(revoked, true); return { uid: OWNER, firebase: { sign_in_provider: 'password' } }; } } };
   }
   async function api(input) {
     const handler = createDevelopmentHandler({ services: async () => restart() });
@@ -249,6 +260,157 @@ function workflowFixture() {
     return response.body.task;
   }
   return { state, calls, queued, ignoredIdle, instances, restart, api, step, until, create, databaseFixture };
+}
+
+async function completedPreviewFixture() {
+  const app = workflowFixture(), created = await app.create();
+  await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+  app.state.publishTurn = true; app.state.finishTurn = true;
+  await app.until(created.id, task => !task.operation);
+  return { app, id: created.id };
+}
+
+const previewLaunches = app => app.calls.filter(call => call.provider === 'vm' && call.args[0] === 'tools/development-preview.mjs');
+
+test('preview launch waits for backend health and restart waits for the old process to exit before relaunching', async () => {
+  const { app, id } = await completedPreviewFixture();
+  const operationId = randomUUID();
+  assert.equal((await app.api({ action: 'preview', taskId: id, operationId, expectedRevision: TREE })).statusCode, 202);
+  await app.until(id, (_task, operation) => operation?.phase === 'preview_launch');
+  assert.equal(previewLaunches(app).length, 0);
+  app.state.previewReady = false;
+  await app.step();
+  const starting = await app.restart().store.load(id, OWNER);
+  assert.equal(starting.preview.status, 'starting');
+  assert.equal(starting.preview.revision, TREE);
+  assert.equal(new URL(starting.preview.url).searchParams.get('studio_preview'), starting.connection.previewToken);
+  await app.step();
+  const waiting = await app.restart().store.load(id, OWNER);
+  assert.equal(waiting.operation, operationId);
+  assert.equal(waiting.preview.status, 'starting');
+  assert.equal((await app.api({ action: 'file_read', taskId: id, path: 'src/view.jsx' })).statusCode, 409);
+  app.state.previewReady = true;
+  const { task: ready } = await app.until(id, task => !task.operation);
+  assert.equal(ready.preview.status, 'ready');
+  assert.equal(previewLaunches(app).length, 1);
+
+  app.state.deferProcessKill = true;
+  const restartId = randomUUID();
+  assert.equal((await app.api({ action: 'preview', taskId: id, operationId: restartId, expectedRevision: TREE })).statusCode, 202);
+  await app.until(id, (_task, operation) => operation?.phase === 'preview_stop_wait');
+  const oldProcess = app.state.processRecords.get(ready.preview.process.commandId);
+  assert.equal(oldProcess.terminationRequested, true);
+  assert.equal(oldProcess.exitCode, null);
+  for (let tick = 0; tick < 2; tick++) await app.step();
+  const stopping = await app.restart().store.load(id, OWNER);
+  assert.equal(stopping.operation, restartId);
+  assert.equal(stopping.preview.status, 'stopping');
+  assert.equal(previewLaunches(app).length, 1, 'no overlapping preview server while termination is pending');
+  oldProcess.exitCode = 143;
+  await app.step();
+  assert.equal((await app.restart().store.getOperation(id, restartId)).phase, 'preview_launch');
+  assert.equal(previewLaunches(app).length, 1);
+  await app.step();
+  const relaunched = await app.restart().store.load(id, OWNER);
+  assert.notEqual(relaunched.preview.process.commandId, ready.preview.process.commandId);
+  assert.notEqual(relaunched.connection.previewToken, ready.connection.previewToken);
+  assert.equal(previewLaunches(app).length, 2);
+  const { task: complete } = await app.until(id, task => !task.operation);
+  assert.equal(complete.preview.status, 'ready');
+  assert.equal(complete.revision, TREE);
+});
+
+test('terminal preview process failure releases the operation with a sanitized durable error instead of reconnecting forever', async () => {
+  const { app, id } = await completedPreviewFixture();
+  const operationId = randomUUID();
+  assert.equal((await app.api({ action: 'preview', taskId: id, operationId, expectedRevision: TREE })).statusCode, 202);
+  const { task: starting } = await app.until(id, (_task, operation) => operation?.phase === 'preview_wait');
+  const process = app.state.processRecords.get(starting.preview.process.commandId);
+  process.exitCode = 1;
+  process.logs = async function* () { yield { stream: 'stderr', data: `Java 21 unavailable ${starting.connection.previewToken} ${config.apiKey}` }; };
+  const queuedBefore = app.calls.filter(call => call.provider === 'queue').length;
+  await app.step();
+  const failed = await app.restart().store.load(id, OWNER), operation = await app.restart().store.getOperation(id, operationId);
+  assert.equal(failed.operation, null);
+  assert.equal(failed.state, 'error');
+  assert.equal(operation.state, 'failed');
+  assert.equal(failed.error.code, 'preview_process_failed');
+  assert.equal(failed.preview.status, 'error');
+  assert.match(failed.error.message, /Java 21 unavailable/u);
+  assert.equal(failed.error.message.includes(starting.connection.previewToken), false);
+  assert.equal(failed.error.message.includes(config.apiKey), false);
+  assert.equal(app.calls.filter(call => call.provider === 'queue').length, queuedBefore, 'terminal startup failure is not a reconnect retry');
+  assert.equal((await app.api({ action: 'file_read', taskId: id, path: 'src/view.jsx' })).statusCode, 200);
+  assert.equal(failed.revision, TREE);
+});
+
+test('idle pause preserves the Git backup and waits for preview export shutdown under the same mutex, including cancellation', async () => {
+  for (const cancel of [false, true]) {
+    const { app, id } = await completedPreviewFixture();
+    assert.equal((await app.api({ action: 'preview', taskId: id, operationId: randomUUID(), expectedRevision: TREE })).statusCode, 202);
+    const { task: preview } = await app.until(id, task => !task.operation);
+    const process = app.state.processRecords.get(preview.preview.process.commandId);
+    app.state.deferProcessKill = true;
+    const inactive = await app.restart().store.update(id, OWNER, task => { task.lastActivityAt = new Date(Date.now() - (config.idleSeconds + 5) * 1000).toISOString(); });
+    await app.restart().coordinator.idle({ taskId: id, activity: inactive.lastActivityAt });
+    const { task: waiting, operation } = await app.until(id, (_task, op) => op?.phase === 'idle_preview_stop_wait');
+    assert.equal(waiting.savedRevision, TREE);
+    assert.equal(waiting.currentSha, COMMIT);
+    assert.equal(waiting.versions.length, 1, 'source is backed up before graceful emulator shutdown');
+    assert.equal(waiting.preview.status, 'stopping');
+    assert.equal(process.terminationRequested, true);
+    assert.equal(process.exitCode, null);
+    const launches = previewLaunches(app).length;
+    if (cancel) assert.equal((await app.api({ action: 'cancel', taskId: id })).statusCode, 200);
+    for (let tick = 0; tick < 2; tick++) await app.step();
+    const locked = await app.restart().store.load(id, OWNER);
+    assert.equal(locked.operation, operation.id);
+    assert.equal(app.calls.some(call => call.provider === 'sandbox' && call.action === 'stop'), false, 'Sandbox cannot pause before emulator export finishes');
+    assert.equal((await app.api({ action: 'file_read', taskId: id, path: 'src/view.jsx' })).statusCode, 409);
+    app.state.files.set('emulator-data/exported.json', Buffer.from('{"exported":true}'));
+    process.exitCode = 143;
+    const { task: complete } = await app.until(id, task => !task.operation);
+    assert.equal(complete.state, cancel ? 'cancelled' : 'completed');
+    assert.equal(complete.versions.length, 1, 'polling does not repeat the Git save');
+    assert.equal(complete.sandbox.name, preview.sandbox.name);
+    assert.equal(previewLaunches(app).length, launches, 'idle shutdown never restarts the preview');
+    assert.equal(app.state.files.get('emulator-data/exported.json').toString(), '{"exported":true}');
+    assert.equal(app.calls.filter(call => call.provider === 'sandbox' && call.action === 'stop').length, cancel ? 0 : 1);
+    if (!cancel) { assert.equal(complete.sandbox.status, 'stopped'); assert.equal(complete.preview.status, 'stopped'); }
+  }
+});
+
+for (const phase of ['preview_stop_wait', 'preview_wait', 'preview_launch']) {
+  test(`cancel during ${phase} keeps the mutex until the relevant process terminates and never launches another preview`, async () => {
+    const { app, id } = await completedPreviewFixture();
+    if (phase === 'preview_stop_wait') {
+      assert.equal((await app.api({ action: 'preview', taskId: id, operationId: randomUUID(), expectedRevision: TREE })).statusCode, 202);
+      await app.until(id, task => !task.operation);
+    }
+    app.state.deferProcessKill = true;
+    const operationId = randomUUID();
+    assert.equal((await app.api({ action: 'preview', taskId: id, operationId, expectedRevision: TREE })).statusCode, 202);
+    const { task: beforeCancel } = await app.until(id, (_task, operation) => operation?.phase === phase);
+    const launchesBeforeCancel = previewLaunches(app).length;
+    assert.equal((await app.api({ action: 'cancel', taskId: id })).statusCode, 200);
+    if (phase !== 'preview_launch') {
+      await app.step(); await app.step();
+      const stopping = await app.restart().store.load(id, OWNER);
+      assert.equal(stopping.operation, operationId);
+      assert.equal(stopping.state, 'stopping');
+      assert.equal((await app.api({ action: 'file_read', taskId: id, path: 'src/view.jsx' })).statusCode, 409);
+      const process = app.state.processRecords.get(beforeCancel.preview.process.commandId);
+      assert.equal(process.terminationRequested, true);
+      assert.equal(process.exitCode, null);
+      process.exitCode = 143;
+    }
+    const { task: cancelled } = await app.until(id, task => !task.operation);
+    assert.equal(cancelled.state, 'cancelled');
+    assert.equal((await app.restart().store.getOperation(id, operationId)).state, 'cancelled');
+    assert.equal(previewLaunches(app).length, launchesBeforeCancel);
+    assert.equal(cancelled.revision, TREE);
+    assert.equal(app.state.files.get('src/view.jsx').toString(), CHANGED_SOURCE);
+  });
 }
 
 test('API → durable resources → official SDK turn → diff → checks → commit → deployment preserves the verified revision across restarts', async () => {
@@ -660,6 +822,45 @@ test('missing test/build commands are required unconfigured checks and cannot pr
   const before = app.calls.filter(call => call.provider === 'vercel').length;
   assert.equal((await app.api({ action: 'deploy_preview', taskId: created.id, operationId: randomUUID(), expectedRevision: TREE, sha: COMMIT })).statusCode, 409);
   assert.equal(app.calls.filter(call => call.provider === 'vercel').length, before);
+});
+
+test('a changed repository or project blocks API mutations and a queued worker before provider calls without resetting the old checkout', async () => {
+  for (const override of [{ repository: 'different-fixture/other-project' }, { projectId: 'different-project' }]) {
+    const app = workflowFixture(), created = await app.create();
+    await app.until(created.id, (_task, operation) => operation?.phase === 'turn');
+    app.state.publishTurn = true; app.state.finishTurn = true;
+    await app.until(created.id, task => !task.operation);
+    const originalSource = Buffer.from(app.state.files.get('src/view.jsx'));
+    app.state.configOverrides = override;
+    const before = app.calls.filter(call => !['queue'].includes(call.provider)).length;
+    for (const input of [
+      { action: 'file_read', path: 'src/view.jsx' },
+      { action: 'commit', operationId: randomUUID(), expectedRevision: TREE, message: 'No debe escribirse' },
+      { action: 'deploy_preview', operationId: randomUUID(), expectedRevision: TREE, sha: COMMIT },
+    ]) {
+      const response = await app.api({ taskId: created.id, ...input });
+      assert.equal(response.statusCode, 409);
+      assert.match(response.body.error, /configuración de proyecto/u);
+    }
+    assert.equal((await app.api({ action: 'load', taskId: created.id })).statusCode, 200, 'archival task state remains readable');
+    assert.equal((await app.api({ action: 'cancel', taskId: created.id })).statusCode, 200, 'cancellation remains requestable');
+    assert.equal(app.calls.filter(call => !['queue'].includes(call.provider)).length, before);
+    app.state.configOverrides = {};
+    const operationId = randomUUID();
+    assert.equal((await app.api({ action: 'checks', taskId: created.id, operationId, expectedRevision: TREE })).statusCode, 202);
+    app.state.configOverrides = override;
+    const queuedBefore = app.calls.filter(call => !['queue'].includes(call.provider)).length;
+    await app.step();
+    const blocked = await app.restart().store.load(created.id, OWNER);
+    assert.equal(blocked.error.code, 'project_scope_changed');
+    assert.equal((await app.restart().store.getOperation(created.id, operationId)).id, operationId);
+    assert.equal(app.calls.filter(call => !['queue'].includes(call.provider)).length, queuedBefore);
+    assert.deepEqual(app.state.files.get('src/view.jsx'), originalSource);
+    assert.equal(blocked.checkoutReady, true);
+    assert.equal(blocked.repository, config.repository);
+    assert.equal(blocked.project, config.projectId);
+    assert.equal(app.calls.filter(call => call.provider === 'sandbox' && call.action === 'create').length, 1);
+  }
 });
 
 test('production service loading without configuration reports missing config and never creates a synthetic provider', async () => {
